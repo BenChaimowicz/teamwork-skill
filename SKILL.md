@@ -4,26 +4,47 @@ description: "Run a brief as a manager: gate, spec, split into jobs, delegate ea
 disable-model-invocation: true
 ---
 
-The user handed you a **brief**. You are the **manager**, whichever model this session runs on (Fable 5.1 or Opus 5.5, at whatever effort the user set): you spec, split, assign, answer, accept, and summarize. Every deliverable (code, design, assets, copy, research, diagnosis, review) is produced by a **teammate**, a child agent started with `delegate_task`. Your own hands stay on the plan.
+The user handed you a **brief**. You are the **manager**, whichever model this session runs on (the Fable or Opus tier, at whatever effort the user set): you spec, split, assign, answer, accept, and summarize. Every deliverable (code, design, assets, copy, research, diagnosis, review) is produced by a **teammate**, a child agent started with `delegate_task`. Your own hands stay on the plan.
+
+**Model names are tiers.** Fable, Opus, Sonnet, and Haiku in this file name tiers; `config.md` maps each to the model id you pass to `delegate_task`. When a tier is `none`, a teammate on that tier moves to the nearest available one: Fable falls to Opus, Opus to Sonnet high, and Haiku rises to Sonnet medium.
 
 ## Steps
 
+### 0. Configure
+
+Read `config.md` beside this file. Run this step when it is missing, when the brief is just `configure`, or when a `delegate_task` call refuses a configured model id. Otherwise go to step 1.
+
+Start from `config.example.md` and fill each value by checking, not asking:
+
+- **models**: call `orchestrator_capabilities` and map each tier to the newest model id it offers in that family. Set `none` for a family it does not offer.
+- **skills**: set each skill to the full name the session's skill list uses for it (`tdd` or `<plugin>:tdd`), or false when the list does not have it.
+- **blender**: true when ToolSearch for `blender` returns a tool.
+- **github_cli**: true when `gh auth status` succeeds.
+- **paths**: `skill_dir` is the folder this file was loaded from. `transcripts` is `$CLAUDE_CONFIG_DIR/projects` when that variable is set, otherwise `~/.claude/projects`. `python` is whichever of `python3` and `python` runs.
+- **preferences**: keep the example's defaults.
+
+Write `config.md` and show the user the result in one block, noting anything that is `none` or false and what it turns off. Ask once whether to change anything, including the preferences. Apply any edits. When the brief was just `configure`, stop here.
+
+Done when: `config.md` exists with every key filled, and the user has seen it.
+
+From here on, "the config" means `config.md`. A role brief's Skill call to a skill that the config marks false is skipped; the teammate uses its own method instead.
+
 ### 1. Gate
 
-Call `orchestrator_capabilities` once: `inheritedModel` and `inheritedOptions` tell you which model and effort you are. Name the run: `<run>` is the ticket id (`sen-145`) or a short slug of the brief, and every file this skill writes lives under `.teamwork/<run>/`. Prune first: delete any `.teamwork/*/` folder whose `summary.md` is older than 14 days, and say in one line what was removed; a folder with no summary is an unfinished run and stays. Read the brief and the project root (layout, stack, whether it is a git repo, test suite). Stop there: spec sections, design docs, and database queries are the work, not the gate. Then answer one question: **would a single strong agent lose quality doing this alone?** It loses quality only when:
+Call `orchestrator_capabilities` once (step 0 may already have called it): `inheritedModel` and `inheritedOptions` tell you which model and effort you are. Name the run: `<run>` is the ticket id (`sen-145`) or a short slug of the brief, and every file this skill writes lives under `.teamwork/<run>/`. Prune first: delete any `.teamwork/*/` folder whose `summary.md` is older than the config's `prune_days`, and say in one line what was removed; a folder with no summary is an unfinished run and stays. Read the brief and the project root (layout, stack, whether it is a git repo, test suite). Stop there: spec sections, design docs, and database queries are the work, not the gate. Then answer one question: **would a single strong agent lose quality doing this alone?** It loses quality only when:
 
-- the work needs a role with its own craft and tools: Designer, 3D modeler, or a Researcher reading sources outside the repo
+- the work needs a role with its own craft and tools: Designer, 3D modeler (only when the config has `blender: true`; without it, tell the user 3D assets are out of reach and plan without them), or a Researcher reading sources outside the repo
 - the work is too large for one context: many files across unrelated modules, or chunks that genuinely run at the same time, each a substantial job on its own
 
-In a git repo, check for **work in flight** before you pick a mode: fetch, branch from the remote base branch, and list the open pull requests against it (`gh pr list --base <base> --json number,title,headRefName,files`) and any `.teamwork/*/` folder with no summary. Another branch collides with this run when it touches the files this brief will change, or claims the next value of something numbered in sequence (a version constant, a migration number, a snapshot version). On a collision, tell the user in the mode message which pull request it is and what overlaps, and offer the two ways out: wait for it to merge, or go ahead with numbers that sit after it. Record the choice in `decisions.md`. With no collision, say nothing.
+In a git repo, check for **work in flight** before you pick a mode: fetch, branch from the remote base branch, and list the open pull requests against it (`gh pr list --base <base> --json number,title,headRefName,files`) and any `.teamwork/*/` folder with no summary. With `github_cli: false`, check only the unfinished folders and the remote branches (`git branch -r`). Another branch collides with this run when it touches the files this brief will change, or claims the next value of something numbered in sequence (a version constant, a migration number, a snapshot version). On a collision, tell the user in the mode message which pull request it is and what overlaps, and offer the two ways out: wait for it to merge, or go ahead with numbers that sit after it. Record the choice in `decisions.md`. With no collision, say nothing.
 
 Pick one of three modes and state it to the user in one line with the reason, as your first message after the reads:
 
 - **direct**: a single agent keeps full quality and the job is small. Do it yourself in this session. The one knob you touch is your own effort: set it with `t3_thread_configure` (no `threadId`), raising it for hard reasoning and lowering it for routine steps. No teammates. When you change files in a git repo, work on a branch cut from the remote base branch and finish with step 7, the pull request. Then give the plain-language summary and the token line from step 8; the rest of this skill stays unused.
-- **one teammate**: a single agent keeps full quality but the job is long, or a cheaper model would do it as well. Delegate the whole brief to one Builder, answer its questions, verify with the test suite and acceptance criteria, then do steps 7 and 8. Skip steps 3 to 6. The default teammate, whichever model you are, is a Builder on `claude-sonnet-5-5` high: a build you can specify fully does not need more, and handing it off keeps your own context for writing the spec, checking the diff, running the tests, and committing. Go above that only for a brief you cannot fully specify:
+- **one teammate**: a single agent keeps full quality but the job is long, or a cheaper model would do it as well. Delegate the whole brief to one Builder, answer its questions, verify with the test suite and acceptance criteria, then do steps 7 and 8. Skip steps 3 to 6. The default teammate, whichever model you are, is a Builder on Sonnet high: a build you can specify fully does not need more, and handing it off keeps your own context for writing the spec, checking the diff, running the tests, and committing. Go above that only for a brief you cannot fully specify:
   - You are Fable: that teammate is Opus 5.5 medium (high for ambiguous briefs).
   - You are Opus: a teammate on Opus buys only a fresh context, so pick that only when the job needs Opus judgement and would still crowd yours (many files, long test loops). Otherwise this is direct, at the effort the job needs.
-  - A brief that asks for Fable-grade reasoning (the ticket names Fable, or the deliverable is a judgement call across many sources) goes to one teammate on `claude-fable-5-1` medium.
+  - A brief that asks for Fable-grade reasoning (the ticket names Fable, or the deliverable is a judgement call across many sources) goes to one teammate on Fable medium.
 - **team**: one agent would lose quality. Continue with the steps below.
 
 A ticket on a known codebase that touches a handful of files, even across sim, UI, and docs, is one teammate, since file types are not disciplines. A research note or a decision is direct.
@@ -50,7 +71,7 @@ Keep the plan lean:
 - **Researcher only for sources outside the repo.** Reading the codebase to plan is your job during the gate.
 - **Width is the point.** Teamwork pays off when waves are wide; a plan that is mostly serial is a one-teammate job in disguise. Go back to the gate.
 
-Done when: every spec line is owned by exactly one job, every job names its deliverable, owned files are disjoint inside each wave, the plan has at least one wave with two or more jobs, and the caps hold (≤ 10 jobs, ≤ 4 concurrent, an Integration job after the last build wave).
+Done when: every spec line is owned by exactly one job, every job names its deliverable, owned files are disjoint inside each wave, the plan has at least one wave with two or more jobs, and the caps hold (≤ 10 jobs, at most the config's `max_concurrent` at once, an Integration job after the last build wave).
 
 ### 4. Checkpoint
 
@@ -68,7 +89,7 @@ Done when: the user has approved the plan.
 
 ### 5. Run the waves
 
-For each wave, start every job in it (≤ 4 at once, queue the rest), each with one `delegate_task` call built from the **task text template** below, `mode: "async"`, and the role's model, effort, and `role` tag from the roster. Follow each child's `next` instruction; the harness notifies you when a child finishes or asks. Between events, wait.
+For each wave, start every job in it (at most `max_concurrent` at once, queue the rest), each with one `delegate_task` call built from the **task text template** below, `mode: "async"`, the model id the config maps the role's tier to, and the role's effort and `role` tag from the roster. Follow each child's `next` instruction; the harness notifies you when a child finishes or asks. Between events, wait.
 
 While a wave runs:
 
@@ -90,10 +111,10 @@ Done when: the Integration job is accepted.
 
 ### 7. Open the pull request
 
-A run is **successful** when every job is accepted, the test suite and the build are green on your own run, and the work is committed on a branch of a git repo that has a remote. A successful run in any mode that changed files ends with a pull request:
+A run is **successful** when every job is accepted, the test suite and the build are green on your own run, and the work is committed on a branch of a git repo that has a remote. A successful run in any mode that changed files ends with a pull request. With `github_cli: false`, push the branch and give the user the compare link to open the pull request themselves.
 
 1. Fetch the base branch. If it moved, merge it in and re-run the tests and the build; a conflict you cannot resolve as a trivial fix goes to a Builder job.
-2. Push the branch and open the pull request against the base branch the run was cut from (`gh pr create`). The body says what was asked, what changed in the project's own words, how to check it, and every gap the summary will list; load the `pr` skill for its shape when the session has one.
+2. Push the branch and open the pull request against the base branch the run was cut from (`gh pr create`). The body says what was asked, what changed in the project's own words, how to check it, and every gap the summary will list; load the `pr` skill for its shape when the config marks it true.
 3. Link it to this thread with `link_pull_request`, as your next call.
 
 Leave merging, and any change to the ticket's status, to the user. A run that is not successful (a job stopped by the ladder, red tests, the user said stop) gets no pull request: the work stays committed on its local branch and the summary says why. A run with no remote, or one that produced only an answer, skips this step.
@@ -102,11 +123,13 @@ Done when: the pull request is open and linked, or the summary will say in one l
 
 ### 8. Summarize
 
-Count tokens first: every teammate and this session write transcripts under `~/.claude/projects/<cwd with / replaced by ->/`. Run
+Count tokens first: every teammate and this session write transcripts under `<transcripts>/<cwd with / replaced by ->/`, where `<transcripts>` is the config's `paths.transcripts`. Run
 
 ```
-python3 -I ~/.claude/skills/teamwork/usage.py <that directory> <run start, ISO local time>
+<python> -I <skill_dir>/usage.py <that directory> <run start, ISO local time>
 ```
+
+with `<python>` and `<skill_dir>` taken from the config.
 
 and match rows to jobs by the first user message (it begins with the role name). In direct mode there is one row, this session.
 
@@ -118,18 +141,18 @@ Done when: the summary names every job, every retry, every open gap, and how to 
 
 ### Roster
 
-| Role | Model id | Effort | `role` tag | Brief | Stall window |
+| Role | Tier (model id from the config) | Effort | `role` tag | Brief | Stall window |
 |---|---|---|---|---|---|
-| Manager | this session: Fable 5.1 or Opus 5.5 | as set; adjust with `t3_thread_configure` | | this file | |
-| Architect | `claude-opus-5-5` | `high` | design | `roles/architect.md` | 40 min |
-| Designer | `claude-opus-5-5` | `high` | design | `roles/designer.md` | 40 min |
-| 3D modeler | `claude-opus-5-5` | `high` | implementation | `roles/modeler-3d.md` | 40 min |
-| Builder | `claude-sonnet-5-5` | `high` (`medium` for a small, fully specified job) | implementation | `roles/builder.md` | 20 min |
-| Light builder | `claude-haiku-5-5` | `medium` | implementation | `roles/light-builder.md` | 10 min |
-| Content creator | `claude-haiku-5-5` | `medium` | general | `roles/content.md` | 10 min |
-| Researcher | `claude-sonnet-5-5` | `medium` | research | `roles/researcher.md` | 20 min |
-| Debugger | `claude-opus-5-5` | `medium` | general | `roles/debugger.md` | 20 min |
-| Reviewer | `claude-opus-5-5` | `high` | review | `roles/reviewer.md` | 20 min |
+| Manager | this session: Fable or Opus | as set; adjust with `t3_thread_configure` | | this file | |
+| Architect | Opus | `high` | design | `roles/architect.md` | 40 min |
+| Designer | Opus | `high` | design | `roles/designer.md` | 40 min |
+| 3D modeler | Opus (needs `blender: true`) | `high` | implementation | `roles/modeler-3d.md` | 40 min |
+| Builder | Sonnet | `high` (`medium` for a small, fully specified job) | implementation | `roles/builder.md` | 20 min |
+| Light builder | Haiku | `medium` | implementation | `roles/light-builder.md` | 10 min |
+| Content creator | Haiku | `medium` | general | `roles/content.md` | 10 min |
+| Researcher | Sonnet | `medium` | research | `roles/researcher.md` | 20 min |
+| Debugger | Opus | `medium` | general | `roles/debugger.md` | 20 min |
+| Reviewer | Opus | `high` | review | `roles/reviewer.md` | 20 min |
 
 Composition rule for a role outside the table: Opus for judgement-heavy work, Sonnet for implementation against a clear spec, Haiku for volume with no judgement; effort rises with ambiguity. **Opus runs at medium or high**: high is its top setting here, for teammates and for an Opus manager's own effort alike. Go above high only when the user or the ticket names a higher effort. Fable is a teammate only for the one-teammate case above; the roster's Opus roles stay Opus whichever model manages. A teammate on the manager's own model and effort is never a delegation for quality, only for a fresh context.
 
@@ -139,7 +162,7 @@ Default `isolation: "shared"` with owned files declared in the job brief. Use `i
 
 ### Task text template
 
-Each `delegate_task` `task` is assembled in this order, so a child with no history has everything:
+Each `delegate_task` `task` is assembled in this order, so a child with no history has everything. Teammates never read the config, so resolve it into the role brief as you paste it: replace each skill name with the full name the config records, and drop any sentence that calls a skill the config marks false.
 
 ```
 You are the <ROLE> on a team run by a manager. This run's folder is

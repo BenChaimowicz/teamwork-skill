@@ -6,6 +6,7 @@ A [Claude Code](https://claude.com/claude-code) skill: run a brief as a manager.
 
 - Claude Code running inside **T3 Code**. The skill uses T3's orchestration tools (`orchestrator_capabilities`, `delegate_task`, `task_cancel`, `t3_thread_configure`, `t3_thread_read`).
 - Python 3, for the token report in `usage.py`.
+- Optional: the `pr`, `tdd`, `diagnosing-bugs` and `frontend-design` skills, the Blender MCP server (for 3D assets), and the `gh` CLI (for opening pull requests). The skill still works without them and skips what they would do.
 
 ## Install
 
@@ -13,7 +14,9 @@ A [Claude Code](https://claude.com/claude-code) skill: run a brief as a manager.
 git clone https://github.com/BenChaimowicz/teamwork-skill.git ~/.claude/skills/teamwork
 ```
 
-It must live at exactly `~/.claude/skills/teamwork`: the skill calls `usage.py` by that path. Restart Claude Code, then run `/teamwork <your brief>`.
+Restart Claude Code, then run `/teamwork configure`. It detects this machine's setup (which models your account offers, which helper skills are installed, whether Blender and the `gh` CLI are available, your Python command) and writes `config.md` beside the skill. That file stays out of Git, so every machine keeps its own. Look over what it found, then run `/teamwork <your brief>`.
+
+If you skip the configure step, the first `/teamwork` run does it for you. Run `/teamwork configure` again whenever you install a skill or your available models change. `config.example.md` shows every setting.
 
 ## Update
 
