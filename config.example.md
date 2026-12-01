@@ -10,7 +10,7 @@ configured: 2026-12-01            # date step 0 last ran
 # `none` means the tier is unavailable on this account.
 models:
   fable: claude-fable-5-2         # top reasoning; only for one-teammate briefs that ask for it
-  opus: claude-opus-5-5           # judgement roles: Architect, Designer, 3D, Debugger, Reviewer
+  opus: claude-opus-5-5           # judgement roles: Architect, Designer, Web designer, 3D, Debugger, Reviewer
   sonnet: claude-sonnet-5-5       # implementation: Builder, Researcher, Integration
   haiku: claude-haiku-5-5         # volume: Light builder, Content creator
 
@@ -20,7 +20,7 @@ skills:
   pr: true                        # step 7, pull request body shape
   tdd: true                       # Builder, when the brief asks for test-first
   diagnosing-bugs: true           # Debugger
-  frontend-design: true           # Designer
+  frontend-design: true           # Designer, Web designer
 
 blender: true                     # Blender MCP reachable; false = no 3D modeler jobs
 github_cli: true                  # gh installed and signed in; false = no PR step, no open-PR check

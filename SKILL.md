@@ -33,7 +33,7 @@ From here on, "the config" means `config.md`. A role brief's Skill call to a ski
 
 Call `orchestrator_capabilities` once (step 0 may already have called it): `inheritedModel` and `inheritedOptions` tell you which model and effort you are. Name the run: `<run>` is the ticket id (`sen-145`) or a short slug of the brief, and every file this skill writes lives under `.teamwork/<run>/`. Prune first: delete any `.teamwork/*/` folder whose `summary.md` is older than the config's `prune_days`, and say in one line what was removed; a folder with no summary is an unfinished run and stays. Read the brief and the project root (layout, stack, whether it is a git repo, test suite). Stop there: spec sections, design docs, and database queries are the work, not the gate. Then answer one question: **would a single strong agent lose quality doing this alone?** It loses quality only when:
 
-- the work needs a role with its own craft and tools: Designer, 3D modeler (only when the config has `blender: true`; without it, tell the user 3D assets are out of reach and plan without them), or a Researcher reading sources outside the repo
+- the work needs a role with its own craft and tools: Designer, Web designer, 3D modeler (only when the config has `blender: true`; without it, tell the user 3D assets are out of reach and plan without them), or a Researcher reading sources outside the repo
 - the work is too large for one context: many files across unrelated modules, or chunks that genuinely run at the same time, each a substantial job on its own
 
 In a git repo, check for **work in flight** before you pick a mode: fetch, branch from the remote base branch, and list the open pull requests against it (`gh pr list --base <base> --json number,title,headRefName,files`) and any `.teamwork/*/` folder with no summary. With `github_cli: false`, check only the unfinished folders and the remote branches (`git branch -r`). Another branch collides with this run when it touches the files this brief will change, or claims the next value of something numbered in sequence (a version constant, a migration number, a snapshot version). On a collision, tell the user in the mode message which pull request it is and what overlaps, and offer the two ways out: wait for it to merge, or go ahead with numbers that sit after it. Record the choice in `decisions.md`. With no collision, say nothing.
@@ -95,7 +95,7 @@ While a wave runs:
 
 - **Question from a child**: answer from the spec. Append the question and answer to `decisions.md` so later jobs inherit it. Reply through the route the child's `next` names. When the spec cannot answer, ask the user; only that child waits.
 - **Stall**: a child silent past its window (roster column) gets its thread read with `t3_thread_read`. Visibly progressing: grant one more window. Looping or idle: `task_cancel`, then the retry ladder.
-- **Delivery**: verify it, and check the handoff note exists. For code, run the test suite and the project's check commands yourself and read the child's `VERIFY` line; green and inside the owned files means accepted. For deliverables tests cannot judge (design, 3D assets, content, research, architecture), start a Reviewer job. Accepted: commit (`git commit -m "teamwork: <job> (<role>)"`, when the project is a git repo). Rejected: the retry ladder, with one exception. A **trivial fix**, a few lines whose effect you can verify the same way the reviewer or the tests did, you apply yourself, verify, commit, and list in the summary under the job it fixed. Anything larger, or anything you cannot verify yourself, goes back through the ladder.
+- **Delivery**: verify it, and check the handoff note exists. For code, run the test suite and the project's check commands yourself and read the child's `VERIFY` line; green and inside the owned files means accepted. For deliverables tests cannot judge (design, web styling, 3D assets, content, research, architecture), start a Reviewer job. Accepted: commit (`git commit -m "teamwork: <job> (<role>)"`, when the project is a git repo). Rejected: the retry ladder, with one exception. A **trivial fix**, a few lines whose effect you can verify the same way the reviewer or the tests did, you apply yourself, verify, commit, and list in the summary under the job it fixed. Anything larger, or anything you cannot verify yourself, goes back through the ladder.
 - **Retry ladder**: (1) send the review findings back once, to the same child when its job was short, to a **fresh teammate** otherwise (see below); (2) on a second FAIL, re-run the job on the next tier up (Haiku→Sonnet high, Sonnet→Opus high, Opus medium→Opus high); (3) on a third FAIL, stop that job and ask the user. A job that stops halts the waves that depend on it; independent waves keep going.
 - **Fresh teammate for follow-ups**: every message a child sends re-reads its whole history, so a follow-up to a child that has worked long costs far more than the fix. A job that ran past half its window, any Opus high job, and every follow-up after the first go to a new `delegate_task` on the same role, model, and effort. Its job brief names the first teammate's handoff note, the review file, and the files to change, and nothing else. Keep the original child only when the fix reshapes the job's whole design.
 - **Worktree delivery**: an accepted worktree job gets a Builder (Sonnet, medium) merge job before its commit.
@@ -146,6 +146,7 @@ Done when: the summary names every job, every retry, every open gap, and how to 
 | Manager | this session: Fable or Opus | as set; adjust with `t3_thread_configure` | | this file | |
 | Architect | Opus | `high` | design | `roles/architect.md` | 40 min |
 | Designer | Opus | `high` | design | `roles/designer.md` | 40 min |
+| Web designer | Opus | `medium` or `high`, your call (see below) | design | `roles/web-designer.md` | 20 min at medium, 40 min at high |
 | 3D modeler | Opus (needs `blender: true`) | `high` | implementation | `roles/modeler-3d.md` | 40 min |
 | Builder | Sonnet | `high` (`medium` for a small, fully specified job) | implementation | `roles/builder.md` | 20 min |
 | Light builder | Haiku | `medium` | implementation | `roles/light-builder.md` | 10 min |
@@ -153,6 +154,8 @@ Done when: the summary names every job, every retry, every open gap, and how to 
 | Researcher | Sonnet | `medium` | research | `roles/researcher.md` | 20 min |
 | Debugger | Opus | `medium` | general | `roles/debugger.md` | 20 min |
 | Reviewer | Opus | `high` | review | `roles/reviewer.md` | 20 min |
+
+**Designer or Web designer.** The Designer sets the look of a whole product from nothing: a design doc plus the UI code for every screen. The Web designer styles web pages against a direction that already exists (a `design.md`, a brand, the site's current styles): restyling, theming, responsive fixes, polish. Pick the Web designer's effort per job: `medium` when the direction is settled and the job applies it; `high` when the job must set or change the direction (a redesign, a new theme), or the brief is vague about the look. A plan may hold both: the Designer in an early wave, Web designer jobs after it for pages the Designer did not cover.
 
 Composition rule for a role outside the table: Opus for judgement-heavy work, Sonnet for implementation against a clear spec, Haiku for volume with no judgement; effort rises with ambiguity. **Opus runs at medium or high**: high is its top setting here, for teammates and for an Opus manager's own effort alike. Go above high only when the user or the ticket names a higher effort. Fable is a teammate only for the one-teammate case above; the roster's Opus roles stay Opus whichever model manages. A teammate on the manager's own model and effort is never a delegation for quality, only for a fresh context.
 
@@ -204,6 +207,7 @@ Cache-read tokens per job, from past runs. Use it for the checkpoint estimate an
 | Builder on a clear spec, Researcher | 2M to 8M (a whole-ticket Builder that amends many old tests: 15M to 18M) |
 | Reviewer reading code only | 4M to 8M |
 | Architect, Designer, 3D modeler | 15M to 40M |
+| Web designer | no past runs yet; estimate 6M to 15M at medium, 15M to 40M at high, and replace this row after the first run |
 | Integration, or any review that runs the app in a browser | 10M to 25M |
 | Manager | 7M to 12M |
 
