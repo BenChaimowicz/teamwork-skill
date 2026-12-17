@@ -23,3 +23,7 @@ If you skip the configure step, the first `/teamwork` run does it for you. Run `
 ```bash
 git -C ~/.claude/skills/teamwork pull
 ```
+
+## Also in this repository
+
+[`blender-modeling/`](blender-modeling/README.md) is a separate skill for modeling in Blender. It does not need the teamwork skill, and the teamwork skill does not need it. To install it, run `blender-modeling/install.sh` from your clone; its README has the details.
