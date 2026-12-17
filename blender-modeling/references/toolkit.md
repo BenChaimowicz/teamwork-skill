@@ -1,0 +1,419 @@
+# Toolkit reference
+
+How the bundled scripts behave. Read once per project; return for options.
+
+## Contents
+
+- [Running scripts](#running-scripts)
+- [Scene conventions](#scene-conventions)
+- [Project layout and history](#project-layout-and-history)
+- [render.py](#renderpy)
+- [crop.py](#croppy)
+- [landmarks.py](#landmarkspy)
+- [px2world.py](#px2worldpy)
+- [silhouette.py](#silhouettepy)
+- [compare.py](#comparepy)
+- [contact_sheet.py](#contact_sheetpy)
+- [inspect_mesh.py](#inspect_meshpy)
+- [checkpoint.py](#checkpointpy)
+- [export.py](#exportpy)
+- [env_check.py, new_project.sh, selftest.py](#env_checkpy-new_projectsh-selftestpy)
+- [Writing build scripts](#writing-build-scripts)
+- [Troubleshooting](#troubleshooting)
+
+## Running scripts
+
+```bash
+BM=<skill base directory>/scripts
+cd <project root>
+$BM/blender.sh $BM/render.py --mode clay
+```
+
+`blender.sh` locates Blender (`$BLENDER`, then `blender` on PATH, then the macOS
+app, then the newest Windows install when under WSL) and runs:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python <script> -- <args>
+```
+
+- Toolkit scripts print one JSON object. `"ok": false` comes with an `"error"`
+  that says what to do, and a non-zero exit code.
+- Other scripts, such as a project's `src/main.py`, print their own output with
+  Blender's startup noise removed. On failure the tail of the log is shown.
+- `blender.sh --verbose <script>` streams everything. `blender.sh --where`
+  prints the executable in use.
+- Factory startup means no user preferences and no add-ons beyond Blender's
+  defaults. That is deliberate: results do not depend on this machine's setup.
+- Paths may be relative to the project root or absolute. When Windows Blender is
+  driven from WSL, POSIX paths are translated for it and results are translated
+  back, so you never write a Windows path.
+- Blender's bundled Python has numpy and OpenImageIO but not Pillow, OpenCV or
+  SciPy. The toolkit needs only what is bundled. Do not assume the system
+  Python has the same packages as Blender's.
+
+Every script accepts `--help`.
+
+## Scene conventions
+
+| Convention | Meaning |
+|---|---|
+| Collection `Subject` | The asset. Everything the tools frame, measure, inspect and export. Without it, every visible geometry object counts. |
+| Other collections (`Stage`) | Camera, lights, ground, backdrop. Hidden in diagnostic renders. |
+| Object `CAM_reference` | The camera calibrated to the reference. Falls back to the scene camera. |
+| Objects `LM_<name>` | 3D landmarks, normally empties, matched by name to `reference/landmarks.json`. |
+| Orientation | The subject faces -Y and stands on +Z, so `front` is Blender's own front view. |
+| Scene resolution | Same aspect ratio as the reference image. Tools render at their own size but keep this aspect. |
+
+View names follow Blender's viewport: `front` puts the camera at -Y, `right` at
++X (showing the subject's left side), `back` at +Y, `left` at -X.
+
+## Project layout and history
+
+```
+project/
+├── reference/   original.<ext>, crops/, analysis.md, landmarks.json, mask.png (optional)
+├── src/         main.py, config.py, scene_utils.py, geometry.py, materials.py,
+│                lighting.py, camera.py, components/
+├── output/      model.blend, exports
+├── renders/
+│   ├── latest/        newest render of each name
+│   └── history/NNNN/  the same names, one folder per iteration
+├── checkpoints/ NNN-label/, index.json
+├── progress.md
+└── README.md
+```
+
+An **iteration** is one distinct state of `output/model.blend` that has been
+rendered. The first render after a rebuild starts a new numbered folder; further
+renders of the same build join it. Nothing needs to be numbered by hand.
+`--no-history` writes only to `latest/`. `--out <path>` writes one file exactly
+there and touches neither.
+
+## render.py
+
+Opens the `.blend`, changes what the mode needs in memory, renders, and never
+saves the file.
+
+| Mode | Engine | Shows |
+|---|---|---|
+| `preview` | EEVEE | Project materials, lights and background. Fast general look. |
+| `reference` | EEVEE | `preview` through `CAM_reference`. |
+| `clay` | Workbench | Geometry only: uniform grey, studio light, cavity shading. |
+| `silhouette` | Workbench | White subject on black. |
+| `wireframe` | Workbench | Evaluated topology as drawn edges. `--cage` hides subdivision modifiers. |
+| `normals` | EEVEE | Camera-space normals. Facing the camera is light blue; sudden colour jumps mean flipped or broken normals. |
+| `depth` | EEVEE | Distance from the camera, near is bright. |
+| `ids` | Workbench | One colour per object: shows how the asset is split into parts. |
+| `detail` | per `--style` | Close-up framed on `--focus`. |
+| `multiview` | per `--style` (default `clay`) | Labelled sheet: front, right, back, left, three_quarter, three_quarter_back. Orthographic tiles are fitted to the subject's box as seen from each side, so a wide flat part (a hat brim, a table top) does not shrink the figure. |
+| `comparison` | per `--style` | reference, render, 50% overlay, through `CAM_reference`. |
+| `overlay` | per `--style` | overlay, checkerboard, edge comparison. |
+| `final` | Cycles | Full quality, GPU when available, at the scene's own resolution. |
+
+Diagnostic modes (`clay silhouette wireframe normals depth ids`) show the
+`Subject` alone on a flat backdrop with a fixed view transform, so they look the
+same in every project. `preview`, `reference` and `final` keep the project's
+materials, lights, world and colour management; if the scene has no lights yet
+they add a neutral key and fill and say so in `"lighting"`.
+
+Options:
+
+| Option | Effect |
+|---|---|
+| `--style <style>` | Shading for `reference`, `comparison`, `overlay`, `detail`, `multiview`. `--mode comparison --style clay` is the geometry-phase workhorse. |
+| `--view <name>` | Inspection camera: `front right back left top bottom three_quarter three_quarter_left three_quarter_back three_quarter_back_left high low`, or `orbit:AZIMUTH:ELEVATION` in degrees. Square frame, all views at one scale. |
+| `--focus a,b` | Frame on objects, collections or landmark names. Without `--view` it looks from the reference camera's direction. |
+| `--focus-size 0.15` | Radius around a focused landmark, as a fraction of the subject's radius. |
+| `--views a,b,c` | Views for `multiview`. |
+| `--res N` | Long side in pixels. Defaults: 512, or 768 for reference/comparison/overlay/detail, 384 per multiview tile. |
+| `--samples N` | Preview 16, final 256. |
+| `--camera NAME` | Use another camera instead of `CAM_reference`. |
+| `--reference PATH`, `--panels`, `--crop x0,y0,x1,y1`, `--panel-size N` | For `comparison` and `overlay`. Panels: `reference render overlay checker diff edges`. The crop is normalised and applied to both images. |
+| `--cage`, `--wire-thickness F` | For `wireframe`. |
+| `--name`, `--out`, `--no-history` | Output control. |
+
+Output names: `<mode>.png`, with `_<style>`, `_<view>` and `_<focus>` appended
+when given, e.g. `comparison_clay.png`, `clay_front.png`, `detail_Head.png`.
+`comparison` and `overlay` also save the plain render as `reference.png` or
+`reference_<style>.png`, which is what progress strips and `compare.py
+--previous` use.
+
+Typical timings on a desktop GPU: Workbench modes under a second, EEVEE one to
+a few seconds (longer the first time shaders compile), `final` seconds to
+minutes. Use the cheap modes for geometry work and save `final` for the end.
+
+A matched close-up of reference and render is a crop of the reference camera's
+frame (`--mode comparison --crop ...`, raise `--res` for more pixels), not a
+`detail` render: `detail` uses its own camera and cannot be laid over the
+reference. With `--crop` each panel grows up to 768 pixels to show what was
+rendered; `--panel-size N` sets it outright. Two panels (`--panels
+reference,render`) give the largest view of each.
+
+Shape renders (`clay wireframe normals depth ids`) leave out faces whose
+material is see-through (Principled alpha below 0.5), so lenses and glass do
+not hide what is behind them. The result reports `transparent_faces_hidden`.
+
+## crop.py
+
+```bash
+$BM/blender.sh $BM/crop.py --grid                              # reference/crops/grid.png
+$BM/blender.sh $BM/crop.py --box 0.30,0.08,0.70,0.46 --name head
+$BM/blender.sh $BM/crop.py --box 310,80,716,470 --name head --grid
+```
+
+Enlarges a region of the reference (or `--image`) to `reference/crops/`. Boxes
+are normalised, or pixels when any value exceeds 1. `--grid` overlays lines
+labelled in the original image's pixel coordinates; read landmark positions off
+it instead of estimating them. The result reports `source_size` and
+`box_pixels`.
+
+## landmarks.py
+
+`reference/landmarks.json`:
+
+```json
+{
+  "resolution": [1024, 1024],
+  "subject_bbox": [212, 60, 812, 980],
+  "landmarks": {
+    "subject_top": {"pixel": [512, 60], "weight": 2},
+    "left_eye": {"pixel": [451, 374], "weight": 5},
+    "chin": {"normalized": [0.5, 0.539], "weight": 3}
+  },
+  "proportions": {
+    "head_to_height": {"num": ["subject_top", "chin"], "den": ["subject_top", "subject_bottom"]}
+  }
+}
+```
+
+These numbers are an illustration of the format. Measure the real reference.
+
+- `resolution` is the reference image's size; pixels have their origin at the
+  top-left.
+- `subject_bbox` (x0, y0, x1, y1 in pixels) sets the scale that errors are
+  normalised by: its longer side. Without it the image's long side is used and
+  the tool warns, because that understates errors when the subject is small in
+  frame.
+- `weight` expresses importance. Weight 4 or more marks a landmark as critical.
+- `proportions` compare the ratio of two landmark distances between reference
+  and model.
+
+Each landmark is matched to the scene object `LM_<name>`, projected through
+`CAM_reference` after updating the dependency graph. Output per landmark:
+reference and model pixel positions, `dx`/`dy` (model minus reference, +x
+right, +y down, in reference pixels), `error_pct`, and `within` against the
+limit for `--phase blockout|refinement`. Also `weighted_mean_error_pct`,
+`over_limit`, `missing_3d` (measured but no `LM_` object) and `unmeasured_3d`.
+
+The image shows the reference and a clay render side by side with `+` at the
+measured position, `x` at the model's, and a line between them. Look at it:
+a landmark placed on the wrong feature produces a confident, meaningless
+number.
+
+Create the 3D side in the build script, next to the geometry it describes, with
+`scene_utils.add_landmark(name, location, collection, parent=obj)`, so
+landmarks move when the geometry does. For a point on a surface, compute its
+position from the same parameters that build the surface.
+
+The projection uses the full camera frame and ignores any render border.
+
+## px2world.py
+
+Turns reference pixels into 3D positions under `CAM_reference`, and back. A
+pixel fixes a ray, so each answer needs a depth rule:
+
+```bash
+$BM/blender.sh $BM/px2world.py --landmarks all                    # corrections for measured landmarks
+$BM/blender.sh $BM/px2world.py nose=512,402 chin=512,455 --plane y=-0.31
+$BM/blender.sh $BM/px2world.py cuff=371,610 --surface --objects Sleeves
+$BM/blender.sh $BM/px2world.py knuckle=350,640 --depth-of wrist_L
+$BM/blender.sh $BM/px2world.py a=336,750 b=357,772 --plane-point -0.36,-0.07,0.44 \
+    --plane-normal -0.31,0.95,0 --local "-0.94,-0.31,0.15;-0.14,-0.05,-0.99"
+$BM/blender.sh $BM/px2world.py --world tip=0,-0.31,1.05           # 3D point -> pixel
+```
+
+Points are `[name=]px,py` in reference pixels, origin top-left, as read off a
+`crop.py --grid` sheet (`--normalized` for 0..1).
+
+| Rule | Places the point |
+|---|---|
+| `--surface` (default) | Where its ray first hits the `Subject`, or only `--objects a,b`. Reports the object and the surface normal. A ray that hits nothing returns `"world": null` with a `miss` note. |
+| `--plane y=-0.3` | On a world plane: axis `x`, `y` or `z`. One point can override the rule: `thumb=362,655@y=-0.08`. |
+| `--depth-of NAME` | On the plane facing the camera through an object or landmark: "as deep as that". |
+| `--plane-point P --plane-normal N` | On any plane. With `--local "A;B[;C]"` each point is also given as offsets from `P` along those axes: the numbers a build script takes for a part that is turned in space. |
+
+`--landmarks all` (or names) reads the pixels from `reference/landmarks.json`
+and places each on the camera-facing plane through its own `LM_<name>` object.
+The result's `delta` is the world-space move that puts that landmark on its
+measured pixel, sorted largest first: apply it to the config value that owns
+the feature instead of converting pixel errors by hand. A move along the
+camera's depth cannot be seen from one image, so `delta` never contains one.
+
+Every point carries `units_per_100px`, the world size of 100 reference pixels
+at its depth: a feature 30 px wide there is 0.3 times that wide.
+
+## silhouette.py
+
+Renders the subject's mask through `CAM_reference` and compares it with the
+reference's. The reference mask comes from the first available of:
+
+1. `--ref-mask FILE`
+2. `reference/mask.png` (white subject on black, or an alpha channel)
+3. the reference image's own alpha
+4. keying a flat background colour sampled from the image border
+   (`--tolerance`, `--key-color r,g,b`)
+
+Metrics (`iou`, areas, `reference_only`, `model_only`, both bounding boxes,
+width and height ratios, centre offsets) are reported only when the mask is
+trusted. Keying is trusted only if the border is one flat colour, the subject
+covers a plausible area, and the outline sits on a crisp colour step. A subject
+close to the background colour, a cast shadow, a gradient or a busy background
+all fail that test, and the result then has `"metrics": null` and says why.
+Options at that point: adjust the tolerance, paint `reference/mask.png`, or
+pass `--force` after confirming by eye that the keyed mask is right.
+
+Always open the image. It shows the reference, both masks, and their overlap:
+white where they agree, red where only the reference has subject, blue where
+only the model does. Red on one side and blue on the other means an offset;
+red all around means the model is too small.
+
+## compare.py
+
+```bash
+$BM/blender.sh $BM/compare.py                                   # reference vs renders/latest/reference.png
+$BM/blender.sh $BM/compare.py --crop 0.3,0.1,0.7,0.45 --name compare_face
+$BM/blender.sh $BM/compare.py --previous reference_clay         # last iteration vs this one
+$BM/blender.sh $BM/compare.py --reference a.png --render b.png --panels reference,render,checker,diff,edges
+```
+
+Brings two images onto one pixel grid without cropping or re-framing either on
+its own, so offsets and scale errors stay visible. If the aspect ratios differ
+it warns that the comparison is not registered; fix the scene resolution rather
+than reading that image. `mean_abs_diff` mixes shape, material and lighting
+error and is only useful as a trend.
+
+Panels: `reference`, `render`, `overlay` (50% blend), `checker` (alternating
+tiles, good for judging alignment at edges), `diff` (amplified absolute
+difference), `edges` (reference edges red, render edges cyan, white where they
+coincide).
+
+## contact_sheet.py
+
+```bash
+$BM/blender.sh $BM/contact_sheet.py --progress reference_clay --last 4 --with-reference
+$BM/blender.sh $BM/contact_sheet.py --images a.png,b.png --labels "before,after"
+$BM/blender.sh $BM/contact_sheet.py --glob "renders/latest/clay_*.png" --name views
+```
+
+Labelled sheets from existing images. `--progress NAME` lines up the same
+render across recent iterations, which is the quickest honest answer to "is
+this actually getting closer?".
+
+## inspect_mesh.py
+
+Reports, for the evaluated geometry of each `Subject` object: vertex, edge and
+face counts, triangles/quads/n-gons, islands, boundary and non-manifold edges,
+shading mode, edge length (min, median, max), modifiers and materials. Across objects:
+intersecting pairs, coplanar overlaps, and parts whose bounding box touches no
+other part.
+
+- `warn`: non-manifold edges, wire edges and loose vertices, zero-area faces,
+  duplicate vertices, closed shells that are inside out (decided by signed
+  volume), faces of a non-manifold mesh whose normal disagrees with a consistent
+  outward orientation, negative scale, coplanar overlaps (z-fighting). Nearly
+  always defects.
+- `info`: open boundaries, normals of an open sheet that disagree with a
+  recalculated orientation (an open sheet has no inside; check `--mode normals`),
+  several islands, n-gons, stretched faces,
+  self-intersections, non-uniform scale, intersecting parts, possibly floating
+  parts. Often intended. Judge each against the design.
+
+It changes nothing. Fix causes in the source; do not weld, remesh or decimate
+merely to clear a count. `--objects a,b` limits the scope;
+`--no-intersections` skips the slower tests.
+
+## checkpoint.py
+
+Standard-library Python; run it with `python3` (it also runs through
+`blender.sh`).
+
+```bash
+python3 $BM/checkpoint.py save --label "blockout ok" --best --note "proportions verified"
+python3 $BM/checkpoint.py list
+python3 $BM/checkpoint.py best            # show; `best 4` marks checkpoint 4
+python3 $BM/checkpoint.py restore 4       # saves the current state first
+python3 $BM/checkpoint.py prune --keep 8  # old checkpoints and render history; never the best
+```
+
+A checkpoint is `checkpoints/NNN-label/` holding `src/`, `output/*.blend`,
+`renders/latest/` and `progress.md`. After a restore, rebuild and render again:
+`renders/latest/` still shows the state from before.
+
+## export.py
+
+```bash
+$BM/blender.sh $BM/export.py --format glb,fbx
+```
+
+Exports the `Subject` with modifiers applied to `output/<name>.<ext>` (glb,
+fbx, obj, stl), re-imports each file into an empty scene, and compares triangle
+count, bounding-box size and material count with the source. A `mismatch` entry
+names what changed. Sizes are compared sorted, so an axis swap is not reported.
+
+## env_check.py, new_project.sh, selftest.py
+
+- `env_check.py`: Blender and Python versions, bundled modules, engines, Cycles
+  GPU devices, a real test render read back from disk, and what the current
+  folder already holds (references, `.blend` files, landmarks, progress).
+- `new_project.sh <dir>`: creates the layout and a template that builds as is.
+  Existing files are kept, so it is safe in a folder that already has content.
+- `python3 selftest.py [--keep]`: runs every tool against a throwaway project
+  and checks the numbers behave. Use it after editing the toolkit or upgrading
+  Blender.
+
+## Writing build scripts
+
+The template's `src/` builds with Blender alone and is the model's source of
+truth:
+
+- `main.py` resets to an empty scene, builds everything, saves
+  `output/model.blend`. Starting empty each time keeps the build reproducible.
+- `config.py` holds every dimension, proportion, camera value and colour.
+  Geometry reads from it, so one edit moves a proportion everywhere.
+- `scene_utils.py` has the basics: `new_mesh_object`, `ring` + `loft`
+  (cross-section skinning), `lathe`, `tube_rings` + `loft_group` (faceted
+  tubes along a bent path, several joined into one object), `add_mirror`,
+  `add_subsurf`, `add_bevel`, `set_smooth`, `add_landmark`,
+  `ensure_collection`, `save_blend`.
+- One module per component under `components/`, so a part can be rebuilt and
+  judged on its own.
+- Ready-made components live in the skill's `templates/components/` and are
+  copied into `src/components/` when needed. `hand.py` is a relaxed low-poly
+  hand; [faces-and-hands.md](faces-and-hands.md#hands) explains its settings.
+
+An option value may start with a minus sign (`--plane-point -0.3,0,1`).
+
+Blender API habits that avoid version trouble:
+
+- Find shader nodes by type, not by name: `next(n for n in nodes if n.type == "BSDF_PRINCIPLED")`.
+- Colours go on shader node inputs. `material.diffuse_color` only drives solid
+  viewports and the `ids` render.
+- Prefer data-level construction (`mesh.from_pydata`, `bmesh`, modifiers) over
+  `bpy.ops` calls that depend on selection and context.
+- After moving objects, call `bpy.context.view_layer.update()` before reading
+  `matrix_world`.
+- The EEVEE engine is `BLENDER_EEVEE` (it was `BLENDER_EEVEE_NEXT` in 4.2 to
+  4.5). When unsure of an enum value, assign it in `try/except TypeError`; the
+  message lists the valid ones.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `no .blend to work on` | Build first: `$BM/blender.sh src/main.py`. |
+| `no subject geometry found` | Objects are not in `Subject`, or are hidden from render. |
+| `the subject does not appear in frame` | The camera misses the subject. Check `CAM_reference` and the subject's position. |
+| Aspect warnings | Scene resolution and reference image have different aspect ratios. Set `REFERENCE_RESOLUTION` in `config.py` to the image's size. |
+| `metrics: null` from silhouette | The reference mask is not trustworthy; see [silhouette.py](#silhouettepy). |
+| A script fails with a traceback | The JSON carries the last lines; the full log path is printed. Rerun with `--verbose` for everything. |
+| Blender not found | Set `BLENDER=/path/to/blender`. |

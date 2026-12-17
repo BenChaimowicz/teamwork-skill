@@ -1,0 +1,15 @@
+{
+  "_comment": "Format only. Measure the real reference and save the result as landmarks.json; never reuse these numbers.",
+  "resolution": [1024, 1024],
+  "subject_bbox": [212, 60, 812, 980],
+  "landmarks": {
+    "subject_top": {"pixel": [512, 60], "weight": 2},
+    "subject_bottom": {"pixel": [512, 980], "weight": 2},
+    "left_eye": {"pixel": [451, 374], "weight": 5},
+    "right_eye": {"pixel": [573, 374], "weight": 5},
+    "chin": {"pixel": [512, 552], "weight": 3}
+  },
+  "proportions": {
+    "head_to_height": {"num": ["subject_top", "chin"], "den": ["subject_top", "subject_bottom"]}
+  }
+}
