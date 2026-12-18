@@ -5,11 +5,15 @@ changes in variants/<name>/variant.py:
 
     PARTS = {"hat": None, "hair": "hair_short", "coat": "own:jacket"}
     OVERRIDES = {"MATERIALS": {"hair": {"color": (0.12, 0.10, 0.09)}}}
+    SKELETON = "humanoid"          # only in a project with more than one skeleton
 
 PARTS chooses, per slot, the component that builds it: a module of
 src/components/, "own:<name>" for <name>.py in the variant's own folder, or
 None to leave the slot empty. Slots a variant does not mention keep the
 base's choice (PARTS in geometry.py).
+
+SKELETON names the skeleton the variant is built on, for a project that has
+several: main.py reads it as VARIANT.skeleton and builds that skeleton's rig.
 
 OVERRIDES changes values of config.py. A dict is merged into the base's dict,
 key by key; any other value replaces the base's. Apply them before importing
@@ -28,10 +32,11 @@ import sys
 
 
 class Variant:
-    def __init__(self, name, folder, parts):
+    def __init__(self, name, folder, parts, skeleton=None):
         self.name = name
         self.dir = folder
         self.parts = parts
+        self.skeleton = skeleton      # what variant.py says, or None
 
     def path(self, *parts):
         """A path in this variant's folder, e.g. path("output", "model.blend")."""
@@ -90,7 +95,7 @@ def load(root, config, name=None):
             merge(current, value)
         else:
             setattr(config, key, value)
-    return Variant(name, folder, dict(getattr(spec, "PARTS", {})))
+    return Variant(name, folder, dict(getattr(spec, "PARTS", {})), getattr(spec, "SKELETON", None))
 
 
 def chosen(variant, base_parts):

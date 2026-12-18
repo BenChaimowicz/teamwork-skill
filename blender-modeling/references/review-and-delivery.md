@@ -126,10 +126,12 @@ when the result changes, you cannot tell what caused it.
 **Rig quality**, for rigged models (`pose_sheet.py`, `rig_check.py`, the engine check)
 
 - Every test pose was opened and reads correctly from each of its views.
-- `rig_check.py` is clean against the target's skeleton profile.
+- `rig_check.py` is clean against what `model-config.json` records for the
+  skeleton: its naming, bone budget and bones per vertex.
 - The rest pose still matches the reference as it did before rigging.
-- The export was opened by the target engine, and a posed render from the
-  engine agrees with the same pose in Blender.
+- The export was opened in the project's engine, and a posed render from the
+  engine agrees with the same pose in Blender. Say who checked: the Godot
+  check, or the user in another engine. If nobody did, say that.
 - Poses that hit a limit of the character or the rig are listed.
 
 If substantial discrepancies remain, keep improving within the available

@@ -123,8 +123,9 @@ three rings at each hinge joint, limbs that continue inside the garments they
 leave, eyeballs behind the lids, object names no bone will use.
 [rigging.md](rigging.md#model-for-the-rig) has the list and the method.
 
-Ask too whether more characters will follow in the same style on the same
-skeleton. If so, set the project up as modular from the start:
+Ask too whether more characters will follow in the same style, and whether
+they share this one's skeleton or need their own. If more will follow, set the
+project up as modular from the start:
 [modular-characters.md](modular-characters.md).
 
 ## Checking characters with the toolkit

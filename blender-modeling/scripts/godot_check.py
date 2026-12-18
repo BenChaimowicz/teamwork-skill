@@ -295,7 +295,8 @@ def main(args):
               "surfaces_using_vertex_colour": sum(m["surfaces_using_vertex_colour"] for m in meshes)}
     if args.post_import:
         result["post_import"] = cli.host(proj.typed(args.post_import))
-    if seen["skeletons"]:
+    naming = (proj.skeleton()[1] or {}).get("naming")
+    if seen["skeletons"] and naming in (None, "godot-humanoid"):    # other namings are not meant to match it
         result["humanoid_required_missing"] = missing
     if args.pose:
         poses, default_views = ({}, ["front"])

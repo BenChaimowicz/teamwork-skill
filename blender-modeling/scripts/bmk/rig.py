@@ -55,16 +55,43 @@ GODOT_HUMANOID = (
 PROFILES = {"godot-humanoid": GODOT_HUMANOID}
 
 
-def profile(name):
-    """[(bone, parent or None, required)] for a named skeleton profile."""
+def profile(name, root=None):
+    """[(bone, parent or None, required)] for a naming convention: a built-in profile,
+    or a profile file of the project ({"bones": [[name, parent or null, required], ...]})."""
+    if str(name).endswith(".json"):
+        path = name if os.path.isabs(str(name)) else os.path.join(root or os.getcwd(), str(name))
+        if not os.path.isfile(path):
+            raise cli.ToolError("profile file not found: %s" % name)
+        try:
+            with open(path, encoding="utf-8") as f:
+                rows = json.load(f)["bones"]
+            out = [(str(r[0]), (str(r[1]) if r[1] else None), bool(r[2]) if len(r) > 2 else False) for r in rows]
+        except (ValueError, KeyError, TypeError, IndexError) as e:
+            raise cli.ToolError('%s must hold {"bones": [[name, parent or null, required], ...]}: %s' % (name, e))
+        names = [r[0] for r in out]
+        orphans = sorted(set(r[1] for r in out if r[1] and r[1] not in names))
+        if orphans:
+            raise cli.ToolError("%s names parents that are not in its bone list: %s" % (name, ", ".join(orphans)))
+        return out
     if name not in PROFILES:
-        raise cli.UsageError("unknown profile %r. Profiles: %s" % (name, " ".join(PROFILES)))
+        raise cli.UsageError("unknown naming %r. Built in: %s. Any other convention goes in a profile file "
+                             "(.json) of the project" % (name, " ".join(PROFILES)))
     out = []
     for item in PROFILES[name].split():
         required = item.endswith("!")
         bone, parent = item.rstrip("!").split("<")
         out.append((bone, parent or None, required))
     return out
+
+
+def poses_path(proj):
+    """The pose file of the model's skeleton: rig/<skeleton>/poses.json when there is one, else rig/poses.json."""
+    name = proj.skeleton()[0]
+    if name:
+        own = proj.path("rig", name, "poses.json")
+        if os.path.isfile(own):
+            return own
+    return proj.path(POSES_FILE)
 
 
 def skinned(obj):
@@ -93,7 +120,7 @@ def armature(scene, subject, required=True):
 
 def load_poses(proj, path=None):
     """(poses: name -> {"bones", "focus", "views"}, default views) from the pose file."""
-    path = cli.resolve(path) if path else proj.path(POSES_FILE)
+    path = cli.resolve(path) if path else poses_path(proj)
     if not os.path.isfile(path):
         raise cli.ToolError("no pose file: expected %s (copy templates/rig/poses.example.json)" % cli.host(path))
     try:

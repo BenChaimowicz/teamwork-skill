@@ -6,10 +6,10 @@ Several variants of one model, built from shared source by Blender's Python. The
 
 | Path | Holds |
 |---|---|
-| `model-config.json` | The project's decisions: subject, style, modular, target engine, rig choices |
+| `model-config.json` | The project's decisions: subject, style, modular, target engine, skeletons |
 | `src/` | Shared build scripts. `config.py` holds the base numbers; `components/` one module per part; `geometry.py` lists the part slots; `variants.py` loads a variant |
-| `rig/poses.json` | Test poses, shared by every variant (rigged projects) |
-| `variants/<name>/variant.py` | What that variant changes: `PARTS` (slot choices) and `OVERRIDES` (config values) |
+| `rig/poses.json` | Test poses, shared by every variant (rigged projects). With several skeletons: `rig/<skeleton>/poses.json` each |
+| `variants/<name>/variant.py` | What that variant changes: `PARTS` (slot choices) and `OVERRIDES` (config values); `SKELETON` when the project has several |
 | `variants/<name>/reference/` | That variant's reference image, crops, landmarks |
 | `variants/<name>/output/`, `renders/`, `progress.md` | That variant's `.blend`, exports, renders and notes |
 | `checkpoints/` | Saved states of the whole project: shared source and every variant |

@@ -13,7 +13,7 @@ Built from source by Blender's Python; the `.blend` is an output, not the source
 | `renders/history/NNNN/` | The same renders, kept per iteration |
 | `checkpoints/` | Saved states of `src/`, the `.blend` and renders |
 | `progress.md` | Where the work stands |
-| `model-config.json` | The project's decisions: subject, style, modular, target engine, rig choices |
+| `model-config.json` | The project's decisions: subject, style, modular, target engine, skeletons |
 
 ## Build
 

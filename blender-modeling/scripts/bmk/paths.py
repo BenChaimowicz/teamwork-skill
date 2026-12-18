@@ -48,6 +48,12 @@ class Project:
             raise cli.ToolError("--variant %s was given, but %s does not say this project is modular"
                                 % (name, modelconfig.FILE))
 
+    def skeleton(self):
+        """(name, entry) of the skeleton this model is built on in model-config.json, or (None, None)."""
+        if not hasattr(self, "_skeleton"):
+            self._skeleton = modelconfig.skeleton_for(self.config, self.root, self.variant)
+        return self._skeleton
+
     def path(self, *parts):
         """A path in the project. reference/, output/, renders/ and progress.md belong to the variant."""
         base = self.vroot if parts and parts[0] in PER_VARIANT else self.root

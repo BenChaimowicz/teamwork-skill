@@ -10,12 +10,20 @@ The posed render is the source of truth, exactly as the rest render is for
 modeling. A rig that binds, passes `rig_check.py` and exports can still fold a
 sleeve through an arm. Only a pose sheet you opened says it bends well.
 
+The engine, the number of skeletons and the bones of each are the project's
+own: the user decides them when the project starts and `model-config.json`
+records them. The method and the tools take any bone list. Nothing here
+assumes a humanoid, a bone count or an engine, and each engine-specific part
+says which engine it is for.
+
 **What this has been tried on:** one low-poly humanoid of separate, overlapping
 parts, rigged for Godot 4.7 with a 52-bone deform skeleton, a bone-driven face
-and 30 test poses. Everything marked *tried* below comes from that run. Not
-tried: animation clips, control rigs and IK, shape keys, non-humanoid
-skeletons, Blender's automatic weights, Godot's retargeting import, Unity and
-Unreal.
+and 30 test poses. Everything marked *tried* below comes from that run. The
+toolkit's self-test also covers a four-bone skeleton with free naming, a
+naming read from a profile file, a bone budget, and two skeletons in one
+modular project. Not tried on a real model: non-humanoid skeletons and any
+engine other than Godot. Not tried at all: animation clips, control rigs and
+IK, shape keys, Blender's automatic weights, Godot's retargeting import.
 
 ## Contents
 
@@ -27,24 +35,41 @@ Unreal.
 - [Test poses](#test-poses)
 - [A face rig from bones](#a-face-rig-from-bones)
 - [Godot](#godot)
+- [Another engine](#another-engine)
 - [When a pose looks wrong](#when-a-pose-looks-wrong)
 
 ## Decide with the user first
 
 These change the bone list and the model, so ask before building, and ask at
-the start of a modeling project whether the model will be rigged at all.
-Record each answer in `model-config.json`
-(`python3 $BM/model_config.py --set rig.face=bones`); the `rig.*` and
-`target.*` keys hold them:
+the start of a modeling project whether the model will be rigged at all. Ask;
+do not carry an answer over from another project or from the examples here.
+Record each answer in `model-config.json`:
 
-| Decision | Why it matters |
-|---|---|
-| Target engine | Sets the bone names, the export format and which engine check to run. |
-| What must move | Body only, fingers, face. Each adds bones and modeling requirements. |
-| Finger grouping | Five separate fingers, or thumb and index with the other three on one chain. |
-| Face by bones or shape keys | Bones export as part of the skeleton and need no extra engine support. Shape keys were not tried here. |
-| Rest pose | Keeping the reference pose keeps every reference comparison valid. A T-pose or A-pose suits retargeted animation but the model no longer overlays the reference. |
-| Test poses or animation clips | Only test poses were tried. |
+```bash
+python3 $BM/model_config.py --set rig.rigged=true --set "target.engine=godot 4"
+python3 $BM/model_config.py --add-skeleton humanoid          # once per skeleton, any name
+python3 $BM/model_config.py --set skeletons.humanoid.naming=godot-humanoid
+```
+
+For the project:
+
+| Decision | Key | Why it matters |
+|---|---|---|
+| Target engine | `target.engine`, `target.format` | Any engine, by name. It sets the bone naming to offer, the export format and how the export gets checked ([Godot](#godot), [Another engine](#another-engine)). |
+| How many skeletons, and a name for each | `skeletons` | One skeleton serves every model that shares its bones. A project with a humanoid and a four-legged creature has two. A single-model project has one. |
+| Test poses or animation clips | `rig.animation` | Only test poses were tried. |
+
+For each skeleton (`skeletons.<name>.<key>`):
+
+| Decision | Key | Why it matters |
+|---|---|---|
+| Bone names | `naming` | A built-in convention (`godot-humanoid`), a profile file of the project for any other convention, or `free` when no convention applies ([Bones](#bones)). |
+| What gets bones, and how finely | `bones` | The user's words: body only, fingers one by one or grouped, toes, tail, ears, cloth, face. Each adds bones and modeling requirements. |
+| Bone budget | `max_bones` | A number when the engine or platform limits bones per skeleton, else `none`. `rig_check.py` reports a skeleton over it. |
+| Bones per vertex | `max_influences` | Engines and platforms differ; 4 is common. `rig_check.py` reports vertices over it. |
+| Face by bones, shape keys, or none | `face` | Bones export as part of the skeleton and need no extra engine support. Shape keys were not tried here. |
+| Rest pose | `rest_pose` | Keeping the reference pose keeps every reference comparison valid. A T-pose or A-pose suits retargeted animation but the model no longer overlays the reference. |
+| How far variants may differ | `across_variants` | Modular projects only: [modular-characters.md](modular-characters.md#the-skeleton-across-variants). |
 
 ## Model for the rig
 
@@ -59,8 +84,8 @@ these in while modeling, or go back and add them:
   coat hem opens a gap as soon as it swings. *Tried:* the leg tube extended up
   into the coat to the hip joint.
 - **Give every object a name that no bone has.** Godot renames a bone that
-  shares a name with a mesh (`Head` became `Head_2`), which breaks humanoid
-  matching. `rig_check.py` reports the clash.
+  shares a name with a mesh (`Head` became `Head_2`), which breaks anything
+  that finds bones by name. `rig_check.py` reports the clash.
 - **Keep construction data.** `scene_utils.loft_group` records each vertex's
   `loft` and `ring` index, and a hand-placed mesh has named vertices. Weight
   rules read these, so a finger is weighted ring by ring without measuring.
@@ -75,9 +100,15 @@ these in while modeling, or go back and add them:
    without overwriting anything. In `src/main.py` add `import rig` and call
    `rig.build(subject)` after `materials.apply()`. Save a checkpoint first.
    Done when the build prints `rig: N bones` and `rig_check.py` says `clean`.
-2. **Write the bone list** in `src/rig.py` from the model's own numbers
-   ([Bones](#bones)). Done when `rig_check.py --profile <profile>` lists no
-   missing required bone and every left bone has its twin.
+   In a project with several skeletons each one gets its own module and pose
+   file: `$BM/new_project.sh . --rig --skeleton <name>` copies
+   `src/rig_<name>.py` and `rig/<name>/poses.json`, and `src/main.py` builds
+   the one the variant names
+   ([modular-characters.md](modular-characters.md#the-skeleton-across-variants)).
+2. **Write the bone list** in the rig module from the model's own numbers
+   ([Bones](#bones)). Done when `rig_check.py` lists no missing required bone
+   for the skeleton's naming, the bone count is within its budget, and every
+   left bone has its twin.
 3. **Write one weight rule per object** ([Weight rules](#weight-rules)), the
    body first, then limbs, hands, head, face. Rebuild after each. `skin()` stops
    the build on a vertex with no weight or a bone that does not exist. Done when
@@ -92,10 +123,12 @@ these in while modeling, or go back and add them:
 6. **Confirm the rest pose did not change**: `render.py --mode comparison`,
    `landmarks.py`, `silhouette.py` and `inspect_mesh.py` give the results they
    gave before rigging, apart from the geometry added on purpose for the rig.
-7. **Export and check in the engine**: `export.py --format glb`, then for Godot
-   `python3 $BM/godot_check.py --pose <a body pose>,<a face pose>`. Open the
+7. **Export and check in the engine**: `export.py --format <target.format>`,
+   then the check for the project's engine. For Godot that is
+   `python3 $BM/godot_check.py --pose <a body pose>,<a face pose>`: open the
    engine's renders next to the same poses from `pose_sheet.py`. Done when the
-   verdict is `clean` and the pictures agree ([Godot](#godot)).
+   verdict is `clean` and the pictures agree ([Godot](#godot)). For any other
+   engine see [Another engine](#another-engine).
 8. Save a checkpoint and record in `progress.md` the bone count, the poses that
    were looked at, and the limits found.
 
@@ -116,10 +149,24 @@ written.
   `up` per chain, the bone-axis steps of a pose (`bx`, `bz`) mean the same thing
   on every bone of the chain. *Tried:* front (-Y) for spine and limbs, the hand's
   normal for fingers, +Z for feet and face bones.
-- **Names follow the target's convention.** For Godot use the names of
-  `SkeletonProfileHumanoid` (`rig_check.py --profile godot-humanoid` lists what
-  is missing). Bones the profile does not know (face bones) are reported as
-  extra, which is fine.
+- **Names follow the skeleton's `naming`**, and `rig_check.py` compares the
+  bones with it:
+  - `godot-humanoid` is built in: the names of Godot's
+    `SkeletonProfileHumanoid`, for a humanoid that should work with Godot's
+    retargeting. *Tried.*
+  - Any other convention (another engine's humanoid, a studio's own, an
+    existing animation set's) goes in a profile file of the project, e.g.
+    `rig/humanoid.names.json`, and `naming` holds its path. Write the list
+    from the engine's or the animation set's documentation with the user:
+    `{"bones": [["Hips", null, true], ["Spine", "Hips", true], ["Tail", "Hips", false]]}`,
+    each row a bone, its parent and whether it is required. The file check is
+    *tried* in the self-test only, with no engine behind it.
+  - `free` compares with nothing: the names are whatever suits the model.
+    Use it for creatures, props and machines that no convention covers.
+
+  Bones a convention does not know (face bones on a humanoid) are reported as
+  extra, which is fine. The convention sets no bone count: a skeleton has the
+  bones its `bones` decision calls for.
 - **A chain can drive several parts.** *Tried:* middle, ring and little finger
   on the `Middle*` chain, its joints at the average of the three finger paths.
 
@@ -216,6 +263,25 @@ turns down.
   surfaces painted without it, 46 of 46 with it).
 - Pose steps mean the same in Godot as in Blender: `godot_check.py` converts
   axes (Blender Z up and -Y front, Godot Y up and +Z front).
+
+## Another engine
+
+Not tried. The toolkit has an automated check for Godot only, so for any other
+engine the check is the user's eyes:
+
+1. Export in the project's format: `export.py --format <target.format>` (glb
+   and fbx carry the skeleton). The re-import it reports shows the file holds
+   the bones and the skin; it says nothing about the engine.
+2. Ask the user to import the file in their engine, pose or play it, and say
+   or show what they see. Give them two or three poses from `rig/poses.json`
+   to reproduce, with the pose sheets beside them.
+3. Record what they report in `progress.md`, and state in the delivery that
+   the engine check was done by the user, or not done.
+
+Check the engine's own documentation for its import rules (axis, scale, bone
+naming, bones per vertex) before exporting, and record what you find in the
+skeleton's `notes`. The Godot notes above (the renamed bone, the vertex colour
+flag) are observations about Godot and may not hold elsewhere.
 
 ## When a pose looks wrong
 

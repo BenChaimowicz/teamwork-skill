@@ -3,7 +3,9 @@
 A modular project builds a family of models from one source: what they share
 lives in `src/`, and each variant states only what it changes. A fix to a
 shared part reaches every variant on its next build. Use it when the user
-wants more characters or props in the same style and on the same skeleton.
+wants more characters or props in the same style. Variants may share one
+skeleton or be spread over several: the project records each skeleton by name
+and each variant says which one it is built on.
 
 Whether a project is modular is the user's decision, recorded in
 `model-config.json` (`modular.enabled`). Ask at the start: the layout is cheap
@@ -14,7 +16,9 @@ modular project, plus a second variant made only to test the mechanism: two
 parts left out, colours changed, larger hands. Both built, posed, passed
 `rig_check.py` on the same 52 bones, exported, and opened in Godot 4.7.2. A
 second character designed from its own reference image has not been built this
-way yet, and neither have modular props.
+way yet, and neither have modular props. Several skeletons in one project are
+tried in the toolkit's self-test only (three placeholder variants on two
+small skeletons), not on real models.
 
 ## Contents
 
@@ -32,6 +36,8 @@ project/
   model-config.json            decisions: subject, style, modular, engine, rig
   src/                         shared: config.py, components/, geometry.py, rig.py, variants.py, main.py
   rig/poses.json               shared test poses
+  src/rig_<skeleton>.py        with several skeletons: one rig module per skeleton, in place of rig.py
+  rig/<skeleton>/poses.json    ... and one pose file per skeleton
   checkpoints/                 the whole project: shared source and every variant
   variants/
     <name>/variant.py          what this variant changes
@@ -118,17 +124,44 @@ OVERRIDES = {
 
 ## The skeleton across variants
 
-`modular.skeleton` in `model-config.json` records the user's rule, and
-`rig_check.py --variant <name>` enforces it against every other variant it has
-already checked:
+`model-config.json` lists the project's skeletons by name under `skeletons`.
+How many there are, and what bones each has, is the user's decision at the
+start of the project ([rigging.md](rigging.md#decide-with-the-user-first)).
+
+**Which skeleton a variant is built on.** With one skeleton in the project,
+every variant is on it. With several, each variant says so in its
+`variant.py`, as a plain string the tools can read:
+
+```python
+SKELETON = "hound"        # a name under "skeletons" in model-config.json; None for a variant without a rig
+```
+
+The tools refuse a variant that leaves it out, and name the skeletons to
+choose from. `src/main.py` builds the rig the variant names, from one module
+per skeleton:
+
+```python
+importlib.import_module("rig_" + VARIANT.skeleton).build(subject)
+```
+
+`new_project.sh <dir> --rig --skeleton <name>` adds the starter for one:
+`src/rig_<name>.py`, `rig/<name>/poses.json` and the entry in the config.
+Pose tools use `rig/<skeleton>/poses.json` when it exists and `rig/poses.json`
+otherwise.
+
+**How far variants on one skeleton may differ** is that skeleton's
+`across_variants` rule. `rig_check.py --variant <name>` enforces it against
+every other variant on the same skeleton that it has already checked, and
+lists variants on other skeletons under `variants_on_another_skeleton` without
+comparing them:
 
 | Rule | Meaning | Use when |
 |---|---|---|
 | `same-bones` | Same bone names and parents; joints follow each variant's proportions. | Characters differ in build. Rotation-based animation carries over; motion measured in distance does not. *Tried.* |
 | `identical` | Same bones in the same places, within 0.001. | Meshes are swapped on one skeleton at run time. Not tried. |
-| `free` | No comparison. | Variants are different creatures. Not tried. |
+| `free` | No comparison. | Variants add or drop bones of their own, such as a tail on one of them. Not tried. |
 
-Run `rig_check.py` on every variant after a change to the rig: a variant is
+Run `rig_check.py` on every variant after a change to a rig: a variant is
 compared only with the others' last recorded skeletons, and the result lists
 the ones not yet checked under `not_compared`.
 
@@ -156,8 +189,9 @@ cannot be restored into the new layout, only copied from by hand.
 4. In `src/geometry.py`: replace the list of build calls with a `PARTS` table
    and `variants.build_parts(variant, PARTS, subject)`.
 5. Make the rig skip objects that are absent.
-6. `python3 $BM/model_config.py --set modular.enabled=true` and record the
-   skeleton rule.
+6. `python3 $BM/model_config.py --set modular.enabled=true`, and for a rigged
+   project ask the user for the skeleton's `across_variants` rule and record
+   it.
 7. Rebuild the variant and confirm it measures exactly as before:
    `landmarks.py`, `silhouette.py`, `inspect_mesh.py`, `rig_check.py`.
    Done when the numbers are unchanged.

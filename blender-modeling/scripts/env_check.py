@@ -90,7 +90,9 @@ def main(args):
         project["model_config"] = "none: create it with model_config.py --init and ask the user for each value"
     else:
         project["model_config"] = {"style": proj.config["style"]["id"], "subject": proj.config["subject"],
-                                   "modular": proj.modular, "undecided": modelconfig.undecided(proj.config)}
+                                   "modular": proj.modular, "engine": proj.config["target"]["engine"],
+                                   "skeletons": list(proj.config["skeletons"]),
+                                   "undecided": modelconfig.undecided(proj.config)}
         if proj.modular:
             project["variants"] = modelconfig.variants(proj.root)
     # per-variant files: of the variant named with --variant, else of every variant

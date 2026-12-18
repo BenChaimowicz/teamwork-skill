@@ -97,12 +97,17 @@ there and touches neither.
 
 `model-config.json` at the project root records the decisions that shape the
 project. `new_project.sh` creates it with every value `null`. A `null` is a
-decision the user has not made: ask them, then record the answer.
+decision the user has not made: ask them, then record the answer. The engine,
+the number of skeletons and the bones of each are among those decisions: the
+toolkit accepts any engine name and any bone list.
 
 ```bash
 python3 $BM/model_config.py                      # the config, what is undecided, what to read
 python3 $BM/model_config.py --set style.id=low-poly-faceted --set rig.rigged=true
-python3 $BM/model_config.py --styles             # the style ids, subjects and skeleton rules
+python3 $BM/model_config.py --add-skeleton humanoid      # one entry per skeleton, any name
+python3 $BM/model_config.py --set skeletons.humanoid.naming=godot-humanoid
+python3 $BM/model_config.py --remove-skeleton humanoid
+python3 $BM/model_config.py --styles             # style ids, subjects, built-in namings, rules between variants
 python3 $BM/model_config.py --init               # add the file to a project that has none
 ```
 
@@ -113,22 +118,43 @@ python3 $BM/model_config.py --init               # add the file to a project tha
 | `style.id` | `low-poly-faceted` (flat shaded, the planes are the look), `low-poly-smooth`, `stylized`, `realistic`, `voxel`, `other` |
 | `style.notes` | The specifics in words: palette, shading, how detail is carried. |
 | `modular.enabled` | `true` when the project builds several variants from shared source. |
-| `modular.skeleton` | `same-bones`, `identical` or `free`: how far variants' skeletons may differ. |
 | `modular.notes` | Free text, such as the slots. |
-| `target.engine`, `target.format` | Where the model goes and as what, e.g. `godot` and `glb`. |
+| `target.engine` | The engine the model goes to, as the user names it: `godot 4`, `unity`, `unreal 5`, an in-house engine, or `none`. A value that starts with `godot` selects the Godot check; no other engine has an automated check. |
+| `target.format` | The export format, e.g. `glb`. |
 | `target.triangle_budget` | A whole number, or `"none"`. |
 | `rig.rigged` | `true`, `false`. The keys below matter only when it is `true`. |
-| `rig.profile` | Skeleton profile to match: `godot-humanoid`, or `none`. |
-| `rig.face`, `rig.fingers`, `rig.rest_pose`, `rig.animation` | The rig decisions, in words. |
+| `rig.animation` | Test poses only, or clips, in words. |
+| `skeletons` | One entry per skeleton, by a name the user chooses. A single-model project has one; a modular project has as many as its variants need. |
+
+Each skeleton entry (`skeletons.<name>.<key>`):
+
+| Key | Holds |
+|---|---|
+| `naming` | The bone-name convention: `godot-humanoid` (built in), the path of a profile file in the project (`rig/humanoid.names.json`), or `free` for none. |
+| `bones` | Which parts get bones and how finely, in words. |
+| `max_bones` | The bone budget: a whole number, or `"none"`. |
+| `max_influences` | Bones allowed on one vertex. |
+| `face` | `bones`, `shape keys` or `none`. |
+| `rest_pose` | In words: the reference pose, T-pose, A-pose. |
+| `across_variants` | Modular projects: `same-bones`, `identical` or `free`, how far variants on this skeleton may differ. |
+| `notes` | Free text, such as the engine's import rules. |
+
+A profile file is `{"bones": [[name, parent or null, required], ...]}`.
 
 Values given to `--set` are JSON (`true`, `6000`, `"none"`); bare text is a
-string. An unknown style id, subject or skeleton rule is refused. The result
-lists `undecided` keys, `read` (the reference documents of this skill that
-match the config) and `problems`.
+string. A value of the wrong kind is refused: an unknown style id or subject,
+a naming that is neither built in, a `.json` path nor `free`. The result
+lists `undecided` keys, `engine_check` (how the export gets checked for this
+engine), `read` (the reference documents of this skill that match the config)
+and `problems`. `skeletons` among the undecided keys means the project is to
+be rigged and has no skeleton on record: ask how many it needs and a name for
+each.
 
 Tools that use it: every tool reads `modular.enabled` to know whether it needs
-`--variant`; `rig_check.py` takes its default `--profile` from `rig.profile`
-and the comparison between variants from `modular.skeleton`; `inspect_mesh.py`
+`--variant`; `rig_check.py` takes the naming, the bone budget, the bones per
+vertex and the rule between variants from the model's skeleton entry; the
+pose tools pick that skeleton's pose file; `godot_check.py` reports missing
+Godot humanoid bones only for a skeleton with that naming; `inspect_mesh.py`
 warns when the triangle count is over `target.triangle_budget`; `env_check.py`
 summarises the config; `checkpoint.py` saves the file.
 
@@ -161,7 +187,11 @@ $BM/blender.sh $BM/render.py --variant hero --mode comparison
 - `checkpoint.py` and `model_config.py` work on the whole project and need no
   variant.
 - `rig_check.py --variant <name>` records the variant's skeleton in its
-  `output/skeleton.json` and compares it with the other variants' records.
+  `output/skeleton.json` and compares it with the records of the other
+  variants on the same skeleton.
+- With several skeletons in the config, a variant names its own with
+  `SKELETON = "<name>"` in `variant.py` (a plain string: the tools read the
+  line without running the file).
 
 ## render.py
 
@@ -456,7 +486,8 @@ For models with an armature; the method is in [rigging.md](rigging.md).
 ```bash
 $BM/blender.sh $BM/pose_sheet.py                         # every pose in rig/poses.json
 $BM/blender.sh $BM/pose_sheet.py --poses blink,smile --style preview --res 640
-$BM/blender.sh $BM/rig_check.py --profile godot-humanoid
+$BM/blender.sh $BM/rig_check.py                          # against the skeleton's entry in model-config.json
+$BM/blender.sh $BM/rig_check.py --profile godot-humanoid --max-bones 60
 python3 $BM/godot_check.py --pose wave,blink --views front,three_quarter
 ```
 
@@ -472,22 +503,31 @@ exceed them. A pose that moves no vertex is reported as a warning. Options:
 
 **`rig_check.py`** checks what cannot be seen in a render: one armature with
 no transform of its own, every mesh bound to it and untransformed, no vertex
-without weights, weights summing to 1, at most `--max-influences` (default 4)
-bones per vertex, no vertex group without a bone, every `Left*` bone with a
-`Right*` twin, and no object sharing a name with a bone. It lists
-`bones_without_weights`, which should hold only bones meant to carry nothing.
-`--profile godot-humanoid` (the default when `model-config.json` has
-`rig.profile`) compares bone names and parents with Godot's humanoid profile: `missing_required` is a problem, `missing_optional` and
+without weights, weights summing to 1, no vertex group without a bone, every
+`Left*` bone with a `Right*` twin, and no object sharing a name with a bone.
+It lists `bones_without_weights`, which should hold only bones meant to carry
+nothing. Three checks take their limits from the model's skeleton entry in
+`model-config.json`, and an option overrides each:
+
+| Check | From the config | Option | Without either |
+|---|---|---|---|
+| Bones per vertex | `max_influences` | `--max-influences N` | 4 |
+| Bone count (`bone_budget`) | `max_bones` | `--max-bones N` | not checked |
+| Bone names and parents (`profile`) | `naming` | `--profile <built-in, file.json or free>` | not checked |
+
+For the naming, `missing_required` is a problem; `missing_optional` and
 `extra_bones` are information. In a modular project it also compares the
-skeleton with the other variants' under the project's `modular.skeleton` rule
-(`same_skeleton_as`, `not_compared`). The result ends in `verdict`: `clean` or
-a count of problems.
+skeleton with the other variants on the same skeleton under that skeleton's
+`across_variants` rule (`same_skeleton_as`, `not_compared`,
+`variants_on_another_skeleton`). The result ends in `verdict`: `clean` or a
+count of problems.
 
 **`godot_check.py`** needs Godot 4 (`$GODOT`, or `godot` / `godot4` on `PATH`)
 and plain `python3`. It copies the exported file into a throwaway Godot
 project at `output/godot_check/`, runs Godot's importer, and reports the
-skeleton Godot built, the meshes that came in skinned, humanoid bones that are
-missing, and painted surfaces the engine draws in the flat material colour.
+skeleton Godot built, the meshes that came in skinned, painted surfaces the
+engine draws in the flat material colour, and, for a skeleton whose naming is
+`godot-humanoid` or not on record, the humanoid bones that are missing.
 `--pose a,b` renders those poses inside Godot to
 `renders/latest/godot_<pose>_<view>.png` (a Godot window opens for a moment);
 `rest` needs no pose file. `--post-import <script.gd>` imports with a Godot
@@ -498,7 +538,10 @@ overrides. Other options: `--file`, `--views`, `--res`, `--poses-file`.
 
 ## Pose files
 
-`rig/poses.json` names the test poses of a rigged model:
+`rig/poses.json` names the test poses of a rigged model. In a project with
+several skeletons each has its own file, `rig/<skeleton>/poses.json`, and the
+pose tools use it for models on that skeleton, falling back to
+`rig/poses.json` when it does not exist:
 
 ```json
 {"views": ["front", "three_quarter", "right", "back"],
@@ -533,6 +576,9 @@ file.
   Existing files are kept, so it is safe in a folder that already has content.
   `new_project.sh <dir> --rig` also adds the rig starter (`src/rig_utils.py`,
   `src/rig.py`, `rig/poses.json`) to a new or existing project.
+  `new_project.sh <dir> --rig --skeleton S` adds it as the rig of skeleton S
+  instead (`src/rig_S.py`, `rig/S/poses.json`, and the entry `S` in
+  `model-config.json`), for a project with several skeletons.
   `new_project.sh <dir> --modular --variant A --variant B` creates a modular
   project; `new_project.sh <dir> --variant C` adds a variant to one. Every new
   project gets a `model-config.json` with all decisions open.

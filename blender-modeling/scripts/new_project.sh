@@ -6,13 +6,16 @@
 #                                              several variants of one shared source
 #   new_project.sh <dir> --variant C           add a variant to a modular project
 #   new_project.sh <dir> --rig                 also add the rig starter (new or existing project)
+#   new_project.sh <dir> --rig --skeleton S    ... as the rig of skeleton S, for a project with several:
+#                                              src/rig_S.py, rig/S/poses.json, and S in model-config.json
 #
 # Existing files are never overwritten, so it is safe to run inside a folder
 # that already holds references or source. An existing single-model project is
 # not turned into a modular one: references/modular-characters.md has the steps.
 set -eu
-usage() { echo "usage: new_project.sh <dir> [--modular] [--variant NAME]... [--rig]" >&2; exit 2; }
+usage() { echo "usage: new_project.sh <dir> [--modular] [--variant NAME]... [--rig [--skeleton NAME]]" >&2; exit 2; }
 RIG=0
+SKELETON=
 MODULAR=0
 DEST=
 VARIANTS=
@@ -22,6 +25,8 @@ while [ $# -gt 0 ]; do
     --modular) MODULAR=1 ;;
     --variant) [ $# -ge 2 ] || usage; VARIANTS="$VARIANTS $2"; shift ;;
     --variant=*) VARIANTS="$VARIANTS ${1#--variant=}" ;;
+    --skeleton) [ $# -ge 2 ] || usage; SKELETON=$2; shift ;;
+    --skeleton=*) SKELETON=${1#--skeleton=} ;;
     -*) usage ;;
     *) [ -z "$DEST" ] || usage; DEST=$1 ;;
   esac
@@ -33,6 +38,10 @@ for v in $VARIANTS; do
     *[!A-Za-z0-9_-]*) echo "new_project.sh: variant names use letters, digits, - and _ only: $v" >&2; exit 2 ;;
   esac
 done
+case "$SKELETON" in
+  *[!A-Za-z0-9_]*) echo "new_project.sh: a skeleton that names a rig module uses letters, digits and _ only: $SKELETON" >&2; exit 2 ;;
+esac
+if [ -n "$SKELETON" ] && [ "$RIG" = 0 ]; then echo "new_project.sh: --skeleton goes with --rig" >&2; exit 2; fi
 SKILL=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$DEST"
 DEST=$(cd "$DEST" && pwd)
@@ -100,7 +109,18 @@ else
   echo "kept     model-config.json"
 fi
 
-if [ "$RIG" = 1 ]; then
+if [ "$RIG" = 1 ] && [ -n "$SKELETON" ]; then
+  place "$SKILL/templates/rig/rig_utils.py" "src/rig_utils.py"
+  place "$SKILL/templates/rig/rig.py" "src/rig_$SKELETON.py"
+  place "$SKILL/templates/rig/poses.example.json" "rig/$SKELETON/poses.json"
+  if config --add-skeleton "$SKELETON" > /dev/null 2>&1; then   # fails when the entry is there already
+    echo "added    skeleton $SKELETON to model-config.json"
+  fi
+  if ! grep -q "rig_" "$DEST/src/main.py"; then
+    echo "next: in src/main.py build the rig of the variant's skeleton after materials.apply():"
+    echo "        importlib.import_module(\"rig_\" + VARIANT.skeleton).build(subject)"
+  fi
+elif [ "$RIG" = 1 ]; then
   mkdir -p "$DEST/rig"
   for pair in "rig_utils.py:src/rig_utils.py" "rig.py:src/rig.py" "poses.example.json:rig/poses.json"; do
     place "$SKILL/templates/rig/${pair%%:*}" "${pair#*:}"

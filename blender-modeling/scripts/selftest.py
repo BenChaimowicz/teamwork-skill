@@ -283,6 +283,31 @@ def main():
     rc = tool("rig_check.py", "--profile", "godot-humanoid")
     check("rig_check: the humanoid profile names the required bones a spine-only rig lacks",
           "Head" in ((rc.get("profile") or {}).get("missing_required") or []) and rc.get("verdict") != "clean", rc.get("profile"))
+    # the skeleton's entry in model-config.json: any engine, any bones, the project's own naming
+    mc = tool("model_config.py", "--set", "rig.rigged=true", python=True)
+    check("model_config: a rigged project with no skeleton on record asks for its skeletons",
+          "skeletons" in (mc.get("undecided") or []), mc.get("undecided"))
+    mc = tool("model_config.py", "--add-skeleton", "spine", "--set", "skeletons.spine.naming=free",
+              "--set", "skeletons.spine.max_bones=3", "--set", "target.engine=some other engine", python=True)
+    und = mc.get("undecided") or []
+    check("model_config: a skeleton is added by name with its decisions open, and any engine name is taken",
+          "skeletons.spine.bones" in und and "skeletons.spine.naming" not in und and "skeletons.spine.across_variants" not in und
+          and "no automated check" in str(mc.get("engine_check")) and not mc.get("problems"), mc)
+    rc = tool("rig_check.py")
+    check("rig_check: the bone budget comes from the skeleton's entry, and free naming compares with nothing",
+          rc.get("skeleton") == "spine" and (rc.get("bone_budget") or {}).get("over") is True and "profile" not in rc
+          and rc.get("verdict") != "clean", rc)
+    json.dump({"bones": [["Root", None, False], ["Hips", "Root", True], ["Tail", "Hips", True]]}, open("rig/names.json", "w"))
+    tool("model_config.py", "--set", "skeletons.spine.naming=rig/names.json", "--set", "skeletons.spine.max_bones=none", python=True)
+    rc = tool("rig_check.py")
+    check("rig_check: a profile file of the project is a naming convention like the built-in one",
+          (rc.get("profile") or {}).get("missing_required") == ["Tail"] and "bone_budget" not in rc, rc)
+    refused = tool("model_config.py", "--set", "skeletons.spine.naming=mixamo", expect_ok=False, python=True)
+    check("model_config: refuses a naming that is neither built in, a profile file, nor free",
+          refused.get("ok") is False and "naming must be" in str(refused.get("error")), refused)
+    mc = tool("model_config.py", "--remove-skeleton", "spine", "--set", "rig.rigged=null", "--set", "target.engine=null", python=True)
+    check("model_config: a skeleton's entry can be removed", (mc.get("config") or {}).get("skeletons") == {}, mc.get("config"))
+    os.remove("rig/names.json")
     ps = tool("pose_sheet.py")
     rows = {r["pose"]: r for r in ps.get("poses", [])}
     check("pose_sheet: rest moves nothing, bending moves the upper body without tearing it",
@@ -456,6 +481,44 @@ def main():
     ps = tool("pose_sheet.py", "--variant", "short", "--poses", "bend_forward")
     check("pose_sheet: shared poses, the variant's own renders",
           ((ps.get("poses") or [{}])[0].get("image") or "").startswith("variants/short/renders/latest/"), ps)
+    # several skeletons in one project: each variant names its own
+    p = subprocess.run([os.path.join(BM, "new_project.sh"), mod, "--variant", "blob", "--rig", "--skeleton", "stub"],
+                       capture_output=True, text=True)
+    mc = tool("model_config.py", "--add-skeleton", "spine", "--set", "rig.rigged=true", python=True)
+    check("new_project.sh --rig --skeleton adds that skeleton's rig module, pose file and config entry",
+          p.returncode == 0 and os.path.isfile("src/rig_stub.py") and os.path.isfile("rig/stub/poses.json")
+          and sorted((mc.get("config") or {}).get("skeletons") or {}) == ["spine", "stub"], p.stdout[-300:] + p.stderr)
+    shutil.copyfile("src/rig.py", "src/rig_spine.py")
+    open("src/rig_stub.py", "w").write(open("src/rig_spine.py").read().replace('"Chest"', '"Top"'))
+    json.dump({"poses": {"rest": {"bones": {}}, "nod": {"bones": {"Top": [["x", 25]]}}}}, open("rig/stub/poses.json", "w"))
+    src = open("src/main.py").read()
+    src = src.replace("import rig  # noqa: E402", "import importlib  # noqa: E402")
+    src = src.replace("    rig.build(subject)\n", '    importlib.import_module("rig_" + VARIANT.skeleton).build(subject)\n')
+    assert "rig_" in src
+    open("src/main.py", "w").write(src)
+    r = tool("rig_check.py", "--variant", "short", expect_ok=False)
+    check("several skeletons: a variant that does not name its skeleton is asked to",
+          r.get("ok") is False and "SKELETON" in str(r.get("error")), r)
+    for v, s in (("tall", "spine"), ("short", "spine"), ("blob", "stub")):
+        with open("variants/%s/variant.py" % v, "a") as f:
+            f.write('\nSKELETON = "%s"\n' % s)
+        p = subprocess.run([SH, "src/main.py", "--variant", v], capture_output=True, text=True)
+        check("several skeletons: variant %s builds on %s" % (v, s), p.returncode == 0, p.stderr[-300:] + p.stdout[-300:])
+    tool("rig_check.py", "--variant", "tall")
+    rc = tool("rig_check.py", "--variant", "blob")
+    check("several skeletons: a variant on another skeleton may have other bones",
+          rc.get("verdict") == "clean" and rc.get("skeleton") == "stub" and rc.get("same_skeleton_as") == []
+          and sorted(rc.get("variants_on_another_skeleton") or {}) == ["short", "tall"], rc)
+    rc = tool("rig_check.py", "--variant", "short")
+    check("several skeletons: variants on one skeleton are still compared with each other",
+          rc.get("verdict") == "clean" and rc.get("same_skeleton_as") == ["tall"]
+          and rc.get("variants_on_another_skeleton") == {"blob": "stub"}, rc)
+    ps = tool("pose_sheet.py", "--variant", "blob", "--poses", "nod")
+    check("several skeletons: a skeleton's own pose file is used for its variants",
+          [(r.get("pose"), r.get("moved_vertices", 0) > 0) for r in ps.get("poses") or []] == [("nod", True)], ps)
+    ps = tool("pose_sheet.py", "--variant", "short", "--poses", "bend_forward")
+    check("several skeletons: a skeleton without its own pose file uses rig/poses.json",
+          [r.get("pose") for r in ps.get("poses") or []] == ["bend_forward"], ps)
     cp = tool("checkpoint.py", "save", "--label", "both", python=True)
     saved = (cp.get("saved") or {}).get("path") or "-"
     check("checkpoint: covers the config, the shared source and every variant",

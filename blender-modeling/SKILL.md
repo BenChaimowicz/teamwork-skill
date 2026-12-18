@@ -12,9 +12,9 @@ description: >
   concept art. Use it even when they only say "make me a 3D model of X", "turn
   this picture into a model" or "this model looks off, fix it", and when
   resuming a modeling project that has a progress.md or model-config.json. Use
-  it also to rig such a model for a game engine (skeleton, skin weights, face
-  rig, test poses, Godot export) and to build several characters as variants
-  of one modular project.
+  it also to rig such a model for any game engine (one or more skeletons with
+  the bones the user chooses, skin weights, face rig, test poses, export) and
+  to build several characters as variants of one modular project.
 ---
 
 # Blender Modeling
@@ -49,7 +49,7 @@ results are relative to it.
 |---|---|
 | `blender.sh env_check.py` | Learn what this machine can do. Run first, once. |
 | `new_project.sh <dir>` | Create the project layout and a buildable template. Never overwrites. `--modular --variant <name>` for several variants of one source. |
-| `python3 model_config.py` | Show and record the project's decisions in `model-config.json`: style, modular, engine, rig. |
+| `python3 model_config.py` | Show and record the project's decisions in `model-config.json`: style, modular, engine, skeletons. |
 | `blender.sh src/main.py` | Rebuild `output/model.blend` from source. |
 | `blender.sh render.py --mode <mode>` | Render: `clay` `preview` `reference` `silhouette` `multiview` `detail` `comparison` `overlay` `wireframe` `normals` `depth` `ids` `final` |
 | `blender.sh crop.py --grid` / `--box ...` | Enlarged reference crops, with a pixel grid for measuring landmarks. |
@@ -62,8 +62,8 @@ results are relative to it.
 | `python3 checkpoint.py save\|list\|best\|restore\|prune` | Preserve and recover states. |
 | `blender.sh export.py --format glb` | Export and verify by re-importing. |
 | `blender.sh pose_sheet.py` | Rigged models: render every test pose and report what each does to the mesh. |
-| `blender.sh rig_check.py` | Rigged models: weights, sides, names, and the target skeleton profile. |
-| `python3 godot_check.py` | Open the export in Godot itself: skeleton, skins, paint, posed renders. |
+| `blender.sh rig_check.py` | Rigged models: weights, sides, and the naming, bone budget and bones per vertex the project recorded for the skeleton. |
+| `python3 godot_check.py` | Projects whose engine is Godot: open the export in Godot itself: skeleton, skins, paint, posed renders. |
 
 Scripts are given by full path, e.g. `$BM/blender.sh $BM/render.py --mode clay`.
 Every script takes `--help`. Options, outputs and the scene conventions are in
@@ -98,10 +98,16 @@ runs against the `.blend` once it is saved.
    template.
 4. Fill in `model-config.json`. `python3 $BM/model_config.py` lists the
    `undecided` keys: style, target engine, triangle budget, whether the model
-   will be rigged and how. Ask the user about each and record the answer with
-   `--set`. These decisions are the user's, and they change how joints, limbs
-   and eyes are built from the first phase on, so a `null` stays `null` until
-   they answer. Then read the documents the tool lists under `read`.
+   will be rigged, and for a rigged project how many skeletons it needs and,
+   per skeleton, the bone naming, which parts get bones, the bone budget and
+   the rest pose. Ask the user about each and record the answer with `--set`
+   (`--add-skeleton <name>` per skeleton). These decisions are the user's and
+   belong to this project: any engine, any number of skeletons, any bones.
+   Offer what you know about the engine they name as advice, and take nothing
+   over from another project or from the examples in this skill. They change
+   how joints, limbs and eyes are built from the first phase on, so a `null`
+   stays `null` until the user answers. Then read the documents the tool
+   lists under `read`.
 5. Analyse the reference before modeling anything:
    [references/reference-analysis.md](references/reference-analysis.md) covers
    the analysis, crops, landmarks and camera calibration. Look at the image; the
@@ -159,8 +165,9 @@ Rigging is a further phase for models that need it, after the model itself
 passes: a skeleton and skin weights written from source, checked by looking at
 test poses the way the phases above are checked against the reference. Exit
 when every test pose reads correctly, `rig_check.py` is clean, the rest pose
-still matches the reference, and the target engine opens the export and shows
-the same poses. Follow [references/rigging.md](references/rigging.md).
+still matches the reference, and the project's engine opens the export and
+shows the same poses (automated for Godot; for any other engine the user opens
+it and reports). Follow [references/rigging.md](references/rigging.md).
 
 Suggested targets, as guidelines for judgement and not acceptance criteria:
 

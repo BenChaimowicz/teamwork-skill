@@ -1,7 +1,11 @@
 """Check a rigged model's skeleton and skin weights. Never modifies the .blend.
 
-  rig_check.py                              structure and weights
-  rig_check.py --profile godot-humanoid     also compare bone names with an engine's skeleton profile
+  rig_check.py                              structure, weights, and what model-config.json records for the skeleton
+  rig_check.py --profile godot-humanoid     compare bone names with a built-in naming convention
+  rig_check.py --profile rig/names.json     ... or with a profile file of the project
+
+The skeleton's entry in model-config.json supplies the naming convention, the
+bone budget and the bones allowed per vertex; the options override it.
 
 Problems are things an engine will show as broken: a vertex no bone moves,
 weights that do not add up to 1, more bones on a vertex than the engine
@@ -20,9 +24,12 @@ from bmk import cli, paths  # noqa: E402
 def build_parser():
     p = cli.parser("rig_check", __doc__)
     p.add_argument("--blend", help="default output/model.blend")
-    p.add_argument("--profile", help="skeleton profile to compare with: godot-humanoid "
-                                     "(default: rig.profile of model-config.json; 'none' skips it)")
-    p.add_argument("--max-influences", type=int, default=4, help="bones allowed per vertex (default 4)")
+    p.add_argument("--profile", help="naming convention to compare with: a built-in profile (godot-humanoid), a "
+                                     "profile file (.json), or 'free' for none (default: the skeleton's naming "
+                                     "in model-config.json)")
+    p.add_argument("--max-influences", type=int, help="bones allowed per vertex (default: the skeleton's "
+                                                      "max_influences in model-config.json, else 4)")
+    p.add_argument("--max-bones", type=int, help="bone budget (default: the skeleton's max_bones in model-config.json)")
     p.add_argument("--left", default="Left", help="prefix of left-side bone names")
     p.add_argument("--right", default="Right", help="prefix of right-side bone names")
     return p
@@ -32,7 +39,15 @@ def main(args):
     from bmk import rig
     from bmk import scene as sc
 
+    from bmk import modelconfig
+
     proj = paths.Project()
+    sk_name, sk = proj.skeleton()
+    sk = sk or {}
+    if args.max_influences is None:
+        args.max_influences = sk.get("max_influences") or 4
+    if args.max_bones is None and isinstance(sk.get("max_bones"), int):
+        args.max_bones = sk["max_bones"]
     blend = proj.blend(args.blend)
     scene = sc.open_blend(blend)
     subject = [o for o in sc.subject_objects(scene) if o.type == "MESH"]
@@ -78,7 +93,7 @@ def main(args):
     clash = sorted(o.name for o in scene.objects if o.name in bones and o is not arm)
     if clash:
         problems.append("objects named like bones: %s. An engine keeps one of each name and renames the other "
-                        "(Godot turns the bone into %s_2), which breaks humanoid mapping: rename the object"
+                        "(Godot turns the bone into %s_2), which breaks the mapping of bones by name: rename the object"
                         % (", ".join(clash[:6]), clash[0]))
 
     # --- the skin ----------------------------------------------------------
@@ -128,19 +143,32 @@ def main(args):
 
     result = {"blend": cli.host(blend), "armature": arm.name, "bones": len(bones), "meshes": meshes,
               "bones_without_weights": idle}
+    if sk_name:
+        result["skeleton"] = sk_name
+    if args.max_bones:
+        result["bone_budget"] = {"budget": args.max_bones, "used": len(bones), "over": len(bones) > args.max_bones}
+        if len(bones) > args.max_bones:
+            problems.append("%d bones, and the budget is %d" % (len(bones), args.max_bones))
 
     # --- other variants of a modular project --------------------------------
     if proj.variant and not args.blend:
         import json
-        from bmk import modelconfig
         mine = {n: [b.parent.name if b.parent else None, [round(c, 4) for c in head(b)]] for n, b in bones.items()}
         os.makedirs(proj.path("output"), exist_ok=True)
         with open(proj.path("output", "skeleton.json"), "w", encoding="utf-8") as f:
             json.dump(mine, f, indent=1)
-        rule = proj.config["modular"]["skeleton"] or "same-bones"
-        same, unchecked = [], []
+        rule = sk.get("across_variants") or "same-bones"
+        same, unchecked, elsewhere = [], [], {}
         for other in modelconfig.variants(proj.root):
             if other == proj.variant:
+                continue
+            try:
+                theirs_name = modelconfig.skeleton_for(proj.config, proj.root, other)[0]
+            except cli.ToolError as e:
+                warnings.append(str(e))
+                continue
+            if theirs_name != sk_name:                      # another skeleton, or none: nothing to compare
+                elsewhere[other] = theirs_name
                 continue
             path = os.path.join(proj.root, "variants", other, "output", "skeleton.json")
             if not os.path.isfile(path):
@@ -162,25 +190,28 @@ def main(args):
                 if moved:
                     diffs.append("joints in another place: %s" % ", ".join(moved[:8]))
             if diffs and rule != "free":
-                problems.append("the skeleton differs from variant %s (%s), and model-config.json says "
-                                "modular.skeleton is %s" % (other, "; ".join(diffs), rule))
+                problems.append("the skeleton differs from variant %s (%s), and model-config.json says variants on "
+                                "%s are %s" % (other, "; ".join(diffs),
+                                               ("skeleton %s" % sk_name) if sk_name else "one skeleton", rule))
             elif not diffs:
                 same.append(other)
         result["variant"] = proj.variant
         result["skeleton_rule"] = rule
         result["same_skeleton_as"] = same
+        if elsewhere:
+            result["variants_on_another_skeleton"] = elsewhere
         if unchecked:
             result["not_compared"] = unchecked
             warnings.append("no skeleton on record for variant(s) %s: run rig_check.py --variant <name> on each"
                             % ", ".join(unchecked))
 
     # --- profile ----------------------------------------------------------
-    profile = args.profile or ((proj.config or {}).get("rig") or {}).get("profile")
-    if profile == "none":
+    profile = args.profile or sk.get("naming")
+    if profile in modelconfig.FREE:
         profile = None
     if profile:
         args.profile = profile
-        prof = rig.profile(args.profile)
+        prof = rig.profile(args.profile, proj.root)
         missing_req = [b for b, parent, req in prof if req and b not in bones]
         missing_opt = [b for b, parent, req in prof if not req and b not in bones]
         wrong = []
@@ -201,9 +232,9 @@ def main(args):
                              "missing_required": missing_req, "missing_optional": missing_opt,
                              "extra_bones": sorted(b for b in bones if b not in known)}
         if missing_req:
-            problems.append("bones the %s profile requires are missing: %s" % (args.profile, ", ".join(missing_req)))
+            problems.append("bones the %s naming requires are missing: %s" % (args.profile, ", ".join(missing_req)))
         if wrong:
-            problems.append("parents differ from the %s profile: %s" % (args.profile, "; ".join(wrong[:6])))
+            problems.append("parents differ from the %s naming: %s" % (args.profile, "; ".join(wrong[:6])))
 
     result["problems"] = problems
     if warnings:
