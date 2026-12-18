@@ -51,7 +51,7 @@ def main(args):
     gh, gw = ref_rgba.shape[:2]
 
     # --- reference mask -----------------------------------------------------
-    explicit = cli.resolve(args.ref_mask) if args.ref_mask else None
+    explicit = proj.typed(args.ref_mask) if args.ref_mask else None
     if explicit and not os.path.isfile(explicit):
         raise cli.ToolError("reference mask not found: %s" % args.ref_mask)
     stored = proj.path("reference", "mask.png")
@@ -71,7 +71,7 @@ def main(args):
 
     # --- render mask --------------------------------------------------------
     if args.render_mask:
-        p = cli.resolve(args.render_mask)
+        p = proj.typed(args.render_mask)
         if not os.path.isfile(p):
             raise cli.ToolError("render mask not found: %s" % args.render_mask)
         ren_img = masks.as_image(masks.from_mask_image(img.load(p)))

@@ -53,7 +53,7 @@ def main(args):
         default_name = "compare_prev_" + os.path.splitext(name)[0]
     else:
         ref_path = proj.reference_image(args.reference, required=True)
-        ren_path = cli.resolve(args.render) if args.render else os.path.join(proj.latest, "reference.png")
+        ren_path = proj.typed(args.render) if args.render else os.path.join(proj.latest, "reference.png")
         if not os.path.isfile(ren_path):
             raise cli.ToolError("render not found: %s (run render.py --mode reference first, or pass --render)"
                                 % cli.host(ren_path))
@@ -74,7 +74,7 @@ def main(args):
     if crop:
         result["crop"] = crop
     if args.out:
-        target = cli.resolve(args.out)
+        target = proj.typed(args.out)
         img.save(target, sheet)
         result["image"] = cli.host(target)
     else:

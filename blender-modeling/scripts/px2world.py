@@ -114,7 +114,7 @@ def main(args):
     warnings = []
 
     lm_data = None
-    lm_path = cli.resolve(args.landmarks_file)
+    lm_path = proj.typed(args.landmarks_file)
     if os.path.isfile(lm_path):
         with open(lm_path, encoding="utf-8") as f:
             lm_data = json.load(f)

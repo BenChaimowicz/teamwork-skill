@@ -66,7 +66,7 @@ def main(args):
     from bmk import scene as sc
 
     proj = paths.Project()
-    lm_path = cli.resolve(args.landmarks)
+    lm_path = proj.typed(args.landmarks)
     if not os.path.isfile(lm_path):
         raise cli.ToolError("landmark file not found: %s. Measure the reference and write it first."
                             % args.landmarks)

@@ -1,0 +1,9 @@
+{
+ "views": ["front", "three_quarter", "right", "back"],
+ "poses": {
+  "rest": {"bones": {}},
+  "bend_forward": {"bones": {"Spine": [["x", 20]], "Chest": [["x", 20]]}},
+  "bend_side": {"bones": {"Spine": [["y", 15]], "Chest": [["y", 15]]}},
+  "twist": {"bones": {"Spine": [["z", 20]], "Chest": [["z", 20]]}}
+ }
+}

@@ -13,6 +13,7 @@ anatomy. A character is not an assembly of unrelated primitives.
 - [Clothing](#clothing)
 - [Hands](#hands)
 - [Identity](#identity)
+- [Characters that will be rigged](#characters-that-will-be-rigged)
 - [Checking characters with the toolkit](#checking-characters-with-the-toolkit)
 
 ## Head
@@ -114,6 +115,18 @@ A ready-made hand component and the recipe for fitting it are in
 Preserve distinctive exaggerations. When a reference deliberately pushes
 proportions (a huge head, tiny feet, a long neck), do not normalise them toward
 realistic anatomy. The exaggeration is the character.
+
+## Characters that will be rigged
+
+Ask at the start whether the character will be rigged. It changes the model:
+three rings at each hinge joint, limbs that continue inside the garments they
+leave, eyeballs behind the lids, object names no bone will use.
+[rigging.md](rigging.md#model-for-the-rig) has the list and the method.
+
+Ask too whether more characters will follow in the same style, and whether
+they share this one's skeleton or need their own. If more will follow, set the
+project up as modular from the start:
+[modular-characters.md](modular-characters.md).
 
 ## Checking characters with the toolkit
 

@@ -123,6 +123,17 @@ when the result changes, you cannot tell what caused it.
 - Output files are present.
 - The best checkpoint is preserved.
 
+**Rig quality**, for rigged models (`pose_sheet.py`, `rig_check.py`, the engine check)
+
+- Every test pose was opened and reads correctly from each of its views.
+- `rig_check.py` is clean against what `model-config.json` records for the
+  skeleton: its naming, bone budget and bones per vertex.
+- The rest pose still matches the reference as it did before rigging.
+- The export was opened in the project's engine, and a posed render from the
+  engine agrees with the same pose in Blender. Say who checked: the Godot
+  check, or the user in another engine. If nobody did, say that.
+- Poses that hit a limit of the character or the rig are listed.
+
 If substantial discrepancies remain, keep improving within the available
 budget. If further improvement is blocked, report the specific limitation.
 All parts existing is not completion.
@@ -154,12 +165,13 @@ Unless the user specifies otherwise:
 | Deliverable | Where |
 |---|---|
 | Editable `.blend` | `output/model.blend` |
-| Reproducible source | `src/` |
+| Reproducible source | `src/`, and `model-config.json` with no decision left `null` that the work depended on |
 | Final high-quality render | `renders/latest/final.png` |
 | Reference comparison | `renders/latest/comparison.png` |
 | Multiview contact sheet | `renders/latest/contact_sheet.png` |
 | Textures and resources | alongside the `.blend`, with relative paths |
 | Build and render instructions | `README.md` |
+| Rigged models: the engine file, test poses, pose sheets | `output/model.glb`, `rig/poses.json`, `renders/latest/pose_*.png`; for Godot also `post_import.gd` beside the model when it is painted |
 | Remaining limitations | a brief, honest list in the final message and `progress.md` |
 
 On request, export other formats and verify them:

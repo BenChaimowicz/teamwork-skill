@@ -6,8 +6,10 @@
   checkpoint.py restore ID        bring src/ and the .blend back (saves the current state first)
   checkpoint.py prune --keep 8    delete old checkpoints and render history (never the best)
 
-A checkpoint is a folder checkpoints/NNN-label/ holding src/, the output
-.blend files, renders/latest/ and progress.md. "Best" is tracked separately
+A checkpoint is a folder checkpoints/NNN-label/ holding src/, rig/,
+model-config.json, the output .blend files, renders/latest/ and progress.md.
+In a modular project it covers every variant: each one's own source, .blend,
+latest renders and progress.md, beside the shared source. "Best" is tracked separately
 from "latest", so a newer, worse state never replaces a better one.
 
 Needs only the Python standard library: run it with plain python3 (or through
@@ -21,9 +23,12 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bmk import cli, paths  # noqa: E402
+from bmk import cli, modelconfig, paths  # noqa: E402
 
-KEEP_FILES = ("progress.md",)
+KEEP_FILES = ("progress.md",)                           # saved for the record, never restored
+SHARED_DIRS = ("src", "rig")
+SHARED_FILES = (modelconfig.FILE,)
+NOT_SOURCE = ("reference", "output", "renders", "__pycache__")      # a variant's data folders
 
 
 def build_parser():
@@ -67,27 +72,58 @@ def _slug(text):
     return "-".join(p for p in out.split("-") if p)[:40] or "checkpoint"
 
 
+def _units(proj):
+    """(folder relative to the project root, absolute folder) of everything with its own output/ and
+    renders/: the project itself, or each variant of a modular project."""
+    if proj.modular:
+        return [(os.path.join("variants", n), proj.path("variants", n)) for n in modelconfig.variants(proj.root)]
+    return [("", proj.root)]
+
+
+def _blends(folder):
+    out = os.path.join(folder, "output")
+    return sorted(f for f in (os.listdir(out) if os.path.isdir(out) else []) if f.lower().endswith(".blend"))
+
+
 def _save(proj, index, label, note, best):
-    blends = sorted(f for f in (os.listdir(proj.path("output")) if os.path.isdir(proj.path("output")) else [])
-                    if f.lower().endswith(".blend"))
+    units = _units(proj)
+    blends = [os.path.join(rel, f).replace(os.sep, "/") for rel, folder in units for f in _blends(folder)]
     if not os.path.isdir(proj.path("src")) and not blends:
         raise cli.ToolError("nothing to checkpoint: no src/ and no output/*.blend under %s" % cli.host(proj.root))
     n = (index["checkpoints"][-1]["n"] + 1) if index["checkpoints"] else 1
     ident = "%03d-%s" % (n, _slug(label))
     dest = proj.path("checkpoints", ident)
     os.makedirs(dest)
-    if os.path.isdir(proj.path("src")):
-        shutil.copytree(proj.path("src"), os.path.join(dest, "src"),
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    if blends:
-        os.makedirs(os.path.join(dest, "output"))
-        for f in blends:
-            shutil.copy2(proj.path("output", f), os.path.join(dest, "output", f))
-    if os.path.isdir(proj.latest):
-        shutil.copytree(proj.latest, os.path.join(dest, "renders"))
-    for f in KEEP_FILES:
+    junk = shutil.ignore_patterns("__pycache__", "*.pyc")
+    for shared in SHARED_DIRS:                          # rig/: the test poses of a rigged model are source too
+        if os.path.isdir(proj.path(shared)):
+            shutil.copytree(proj.path(shared), os.path.join(dest, shared), ignore=junk)
+    for f in SHARED_FILES:
         if os.path.isfile(proj.path(f)):
             shutil.copy2(proj.path(f), os.path.join(dest, f))
+    for rel, folder in units:
+        to = os.path.join(dest, rel)
+        os.makedirs(to, exist_ok=True)
+        if rel:                                         # a variant's own source: everything but its data folders
+            for item in sorted(os.listdir(folder)):
+                if item in NOT_SOURCE or item in KEEP_FILES:
+                    continue
+                src = os.path.join(folder, item)
+                if os.path.isdir(src):
+                    shutil.copytree(src, os.path.join(to, item), ignore=junk)
+                else:
+                    shutil.copy2(src, os.path.join(to, item))
+        files = _blends(folder)
+        if files:
+            os.makedirs(os.path.join(to, "output"))
+            for f in files:
+                shutil.copy2(os.path.join(folder, "output", f), os.path.join(to, "output", f))
+        latest = os.path.join(folder, "renders", "latest")
+        if os.path.isdir(latest):
+            shutil.copytree(latest, os.path.join(to, "renders"))
+        for f in KEEP_FILES:
+            if os.path.isfile(os.path.join(folder, f)):
+                shutil.copy2(os.path.join(folder, f), os.path.join(to, f))
     entry = {"n": n, "id": ident, "label": label, "note": note, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
              "blends": blends}
     index["checkpoints"].append(entry)
@@ -97,13 +133,63 @@ def _save(proj, index, label, note, best):
     return entry
 
 
+def _same_layout(proj, src_dir):
+    was_modular = os.path.isdir(os.path.join(src_dir, "variants"))
+    if was_modular != proj.modular:
+        raise cli.ToolError("this checkpoint was saved when the project was %s, and it is %s now. Its files are "
+                            "in %s: copy what you need by hand" % ("modular" if was_modular else "not modular",
+                            "modular" if proj.modular else "not modular", cli.host(src_dir)))
+
+
+def _restore(proj, src_dir):
+    """Bring the shared source and every unit's own files and .blend back. Returns what was restored."""
+    was_modular = os.path.isdir(os.path.join(src_dir, "variants"))
+    restored = []
+    for shared in SHARED_DIRS:
+        if os.path.isdir(os.path.join(src_dir, shared)):
+            if os.path.isdir(proj.path(shared)):
+                shutil.rmtree(proj.path(shared))
+            shutil.copytree(os.path.join(src_dir, shared), proj.path(shared))
+            restored.append(shared + "/")
+    for f in SHARED_FILES:
+        if os.path.isfile(os.path.join(src_dir, f)):
+            shutil.copy2(os.path.join(src_dir, f), proj.path(f))
+            restored.append(f)
+    names = sorted(os.listdir(os.path.join(src_dir, "variants"))) if was_modular else [""]
+    for name in names:
+        rel = os.path.join("variants", name) if name else ""
+        saved, folder = os.path.join(src_dir, rel), os.path.join(proj.root, rel)
+        os.makedirs(folder, exist_ok=True)
+        if rel:
+            for item in sorted(os.listdir(folder)):     # the variant's own source is replaced, its data kept
+                if item not in NOT_SOURCE and item not in KEEP_FILES:
+                    old = os.path.join(folder, item)
+                    shutil.rmtree(old) if os.path.isdir(old) else os.remove(old)
+            for item in sorted(os.listdir(saved)):
+                if item in NOT_SOURCE or item in KEEP_FILES:
+                    continue
+                src = os.path.join(saved, item)
+                if os.path.isdir(src):
+                    shutil.copytree(src, os.path.join(folder, item))
+                else:
+                    shutil.copy2(src, os.path.join(folder, item))
+            restored.append(rel.replace(os.sep, "/") + "/ (source)")
+        out_dir = os.path.join(saved, "output")
+        if os.path.isdir(out_dir):
+            os.makedirs(os.path.join(folder, "output"), exist_ok=True)
+            for f in sorted(os.listdir(out_dir)):
+                shutil.copy2(os.path.join(out_dir, f), os.path.join(folder, "output", f))
+                restored.append(os.path.join(rel, "output", f).replace(os.sep, "/"))
+    return restored
+
+
 def _public(proj, index, c):
     return {"id": c["id"], "time": c["time"], "note": c.get("note", ""), "best": index.get("best") == c["id"],
             "path": cli.host(proj.path("checkpoints", c["id"]))}
 
 
 def main(args):
-    proj = paths.Project()
+    proj = paths.Project(need_variant=False)            # a checkpoint covers the whole project
     index = _load(proj)
     cmd = args.command
     if not cmd:
@@ -131,19 +217,9 @@ def main(args):
         src_dir = proj.path("checkpoints", target["id"])
         if not os.path.isdir(src_dir):
             raise cli.ToolError("checkpoint folder is missing: %s" % cli.host(src_dir))
+        _same_layout(proj, src_dir)
         backup = _save(proj, index, "before-restore-%03d" % target["n"], "automatic, before restoring " + target["id"], False)
-        restored = []
-        if os.path.isdir(os.path.join(src_dir, "src")):
-            if os.path.isdir(proj.path("src")):
-                shutil.rmtree(proj.path("src"))
-            shutil.copytree(os.path.join(src_dir, "src"), proj.path("src"))
-            restored.append("src/")
-        out_dir = os.path.join(src_dir, "output")
-        if os.path.isdir(out_dir):
-            os.makedirs(proj.path("output"), exist_ok=True)
-            for f in os.listdir(out_dir):
-                shutil.copy2(os.path.join(out_dir, f), proj.path("output", f))
-                restored.append("output/" + f)
+        restored = _restore(proj, src_dir)
         return {"restored": target["id"], "files": restored, "previous_state_saved_as": backup["id"],
                 "note": "renders/latest still shows the state before the restore; render again"}
 
@@ -156,11 +232,14 @@ def main(args):
             removed.append(c["id"])
         index["checkpoints"] = [c for c in index["checkpoints"] if c["id"] not in removed]
         _store(proj, index)
-        hist = sorted(d for d in (os.listdir(proj.history) if os.path.isdir(proj.history) else [])
-                      if d.isdigit() and os.path.isdir(os.path.join(proj.history, d)))
-        dropped = hist[:-keep]
-        for d in dropped:
-            shutil.rmtree(os.path.join(proj.history, d), ignore_errors=True)
+        dropped = []
+        for _, folder in _units(proj):
+            history = os.path.join(folder, "renders", "history")
+            hist = sorted(d for d in (os.listdir(history) if os.path.isdir(history) else [])
+                          if d.isdigit() and os.path.isdir(os.path.join(history, d)))
+            for d in hist[:-keep]:
+                shutil.rmtree(os.path.join(history, d), ignore_errors=True)
+                dropped.append(d)
         return {"removed_checkpoints": removed, "removed_history_iterations": len(dropped),
                 "kept_best": index.get("best")}
 

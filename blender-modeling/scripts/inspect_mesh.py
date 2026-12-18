@@ -281,6 +281,16 @@ def main(args):
     }
     if pairs:
         result["intersecting_pairs"] = pairs
+    from bmk import modelconfig
+    budget = modelconfig.budget(proj.config)
+    if budget:
+        result["triangle_budget"] = {"budget": budget, "used": totals["triangles_total"],
+                                     "over": totals["triangles_total"] > budget}
+        if totals["triangles_total"] > budget:
+            issues.insert(0, {"level": "warn", "object": "(all)",
+                              "issue": "%d triangles, over the budget of %d in model-config.json"
+                                       % (totals["triangles_total"], budget)})
+            result["warn"] += 1
     return result
 
 

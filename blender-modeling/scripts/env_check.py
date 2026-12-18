@@ -83,16 +83,32 @@ def main(args):
         out["test_render"] = "failed"
         problems.append("test render failed: %s: %s" % (type(e).__name__, str(e)[:160]))
 
-    proj = paths.Project()
+    proj = paths.Project(need_variant=False)
     project = {"root": cli.host(proj.root) if cli.host(proj.root) != "." else os.path.basename(proj.root)}
+    from bmk import modelconfig
+    if proj.config is None:
+        project["model_config"] = "none: create it with model_config.py --init and ask the user for each value"
+    else:
+        project["model_config"] = {"style": proj.config["style"]["id"], "subject": proj.config["subject"],
+                                   "modular": proj.modular, "engine": proj.config["target"]["engine"],
+                                   "skeletons": list(proj.config["skeletons"]),
+                                   "undecided": modelconfig.undecided(proj.config)}
+        if proj.modular:
+            project["variants"] = modelconfig.variants(proj.root)
+    # per-variant files: of the variant named with --variant, else of every variant
+    homes = [proj.vroot]
+    if proj.modular and not proj.variant:
+        homes = [os.path.join(proj.root, "variants", n) for n in modelconfig.variants(proj.root)]
     refs = []
-    for ext in paths.IMAGE_EXTS:
-        refs += glob.glob(proj.path("reference", "*" + ext))
+    for home in homes:
+        for ext in paths.IMAGE_EXTS:
+            refs += glob.glob(os.path.join(home, "reference", "*" + ext))
     project["reference_images"] = sorted(cli.host(p) for p in refs)
     project["blend_files"] = sorted(cli.host(p) for p in glob.glob(proj.path("**", "*.blend"), recursive=True)
                                     if "checkpoints" not in p)[:20]
-    project["landmarks_json"] = os.path.isfile(proj.path("reference", "landmarks.json"))
-    project["progress_md"] = os.path.isfile(proj.path("progress.md"))
+    project["landmarks_json"] = any(os.path.isfile(os.path.join(h, "reference", "landmarks.json")) for h in homes)
+    project["progress_md"] = sorted(cli.host(os.path.join(h, "progress.md")) for h in homes
+                                    if os.path.isfile(os.path.join(h, "progress.md")))
     project["build_script"] = os.path.isfile(proj.path("src", "main.py"))
     out["project"] = project
     out["image_inspection"] = ("renders are PNG files; open them with your image-reading tool. If you cannot "
