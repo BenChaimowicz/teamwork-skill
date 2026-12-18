@@ -196,6 +196,11 @@ hand.paint_planes(obj, hand.frame(-1, hand.SPEC["turn_deg"], hand.SPEC["tilt_deg
 `palm_len` (wrist to knuckle row) scales everything; `spec={...}` overrides
 entries of `hand.SPEC`. The values there are for a chunky stylised hand.
 
+For a rig, `hand.joints(wrist, side, palm_len, spec)` returns the wrist, the
+knuckle row and the joint positions along each finger and the thumb, from the
+same numbers as the mesh; [rigging.md](rigging.md#weight-rules) weights the
+hand from them.
+
 How it is built, so it can be changed:
 
 - **Axes**: `r` along the knuckle row from index to little finger, `n` out of

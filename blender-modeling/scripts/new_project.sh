@@ -1,33 +1,113 @@
 #!/usr/bin/env bash
 # Create (or complete) a modeling project from the template.
 #
-#   new_project.sh <dir>
+#   new_project.sh <dir>                       one model
+#   new_project.sh <dir> --modular --variant A [--variant B]
+#                                              several variants of one shared source
+#   new_project.sh <dir> --variant C           add a variant to a modular project
+#   new_project.sh <dir> --rig                 also add the rig starter (new or existing project)
 #
 # Existing files are never overwritten, so it is safe to run inside a folder
-# that already holds references or source.
+# that already holds references or source. An existing single-model project is
+# not turned into a modular one: references/modular-characters.md has the steps.
 set -eu
-if [ $# -ne 1 ]; then echo "usage: new_project.sh <dir>" >&2; exit 2; fi
+usage() { echo "usage: new_project.sh <dir> [--modular] [--variant NAME]... [--rig]" >&2; exit 2; }
+RIG=0
+MODULAR=0
+DEST=
+VARIANTS=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --rig) RIG=1 ;;
+    --modular) MODULAR=1 ;;
+    --variant) [ $# -ge 2 ] || usage; VARIANTS="$VARIANTS $2"; shift ;;
+    --variant=*) VARIANTS="$VARIANTS ${1#--variant=}" ;;
+    -*) usage ;;
+    *) [ -z "$DEST" ] || usage; DEST=$1 ;;
+  esac
+  shift
+done
+[ -n "$DEST" ] || usage
+for v in $VARIANTS; do
+  case "$v" in
+    *[!A-Za-z0-9_-]*) echo "new_project.sh: variant names use letters, digits, - and _ only: $v" >&2; exit 2 ;;
+  esac
+done
 SKILL=$(cd "$(dirname "$0")/.." && pwd)
-DEST=$1
 mkdir -p "$DEST"
 DEST=$(cd "$DEST" && pwd)
-for d in reference/crops src/components renders/latest renders/history checkpoints output; do
-  mkdir -p "$DEST/$d"
-done
-( cd "$SKILL/templates/project" && find . -type f ! -name '__pycache__' ! -name '*.pyc' -print ) | while IFS= read -r f; do
-  f=${f#./}
-  if [ ! -e "$DEST/$f" ]; then
-    mkdir -p "$(dirname "$DEST/$f")"
-    sed "s|{{SKILL}}|$SKILL|g" "$SKILL/templates/project/$f" > "$DEST/$f"
-    echo "created  $f"
+
+# place <template file> <path in the project>: copy unless it exists
+place() {
+  if [ ! -e "$DEST/$2" ]; then
+    mkdir -p "$(dirname "$DEST/$2")"
+    sed "s|{{SKILL}}|$SKILL|g" "$1" > "$DEST/$2"
+    echo "created  $2"
   else
-    echo "kept     $f"
+    echo "kept     $2"
   fi
-done
-if [ ! -e "$DEST/progress.md" ]; then
-  sed "s|{{SKILL}}|$SKILL|g" "$SKILL/templates/progress.md" > "$DEST/progress.md"
-  echo "created  progress.md"
-else
-  echo "kept     progress.md"
+}
+config() { ( cd "$DEST" && python3 "$SKILL/scripts/model_config.py" "$@" ); }
+
+# Is the project modular already? (model-config.json, if it has one)
+WAS_MODULAR=0
+if [ -e "$DEST/model-config.json" ] && config | grep -q '"enabled": true'; then WAS_MODULAR=1; fi
+if [ "$MODULAR" = 1 ] && [ "$WAS_MODULAR" = 0 ] && [ -e "$DEST/src/main.py" ]; then
+  echo "new_project.sh: $DEST is already a single-model project; converting it by hand is described in" >&2
+  echo "  $SKILL/references/modular-characters.md" >&2
+  exit 2
 fi
+if [ "$WAS_MODULAR" = 1 ]; then MODULAR=1; fi
+if [ -n "$VARIANTS" ] && [ "$MODULAR" = 0 ]; then
+  echo "new_project.sh: --variant needs a modular project: add --modular for a new one" >&2
+  exit 2
+fi
+
+if [ "$MODULAR" = 1 ]; then
+  mkdir -p "$DEST/src/components" "$DEST/checkpoints" "$DEST/variants"
+  # the modular flavour of the files that differ goes down first, so the base template keeps them
+  ( cd "$SKILL/templates/modular" && find src -type f ! -name '*.pyc' -print ) | while IFS= read -r f; do
+    place "$SKILL/templates/modular/$f" "$f"
+  done
+  place "$SKILL/templates/modular/README.md" "README.md"
+  ( cd "$SKILL/templates/project" && find src -type f ! -name '*.pyc' -print ) | while IFS= read -r f; do
+    place "$SKILL/templates/project/$f" "$f"
+  done
+  for v in $VARIANTS; do
+    for d in reference/crops renders/latest renders/history output; do mkdir -p "$DEST/variants/$v/$d"; done
+    place "$SKILL/templates/modular/variant.py" "variants/$v/variant.py"
+    ( cd "$SKILL/templates/project" && find reference -type f -print ) | while IFS= read -r f; do
+      place "$SKILL/templates/project/$f" "variants/$v/$f"
+    done
+    place "$SKILL/templates/progress.md" "variants/$v/progress.md"
+  done
+else
+  for d in reference/crops src/components renders/latest renders/history checkpoints output; do
+    mkdir -p "$DEST/$d"
+  done
+  ( cd "$SKILL/templates/project" && find . -type f ! -name '__pycache__' ! -name '*.pyc' -print ) | while IFS= read -r f; do
+    f=${f#./}
+    place "$SKILL/templates/project/$f" "$f"
+  done
+  place "$SKILL/templates/progress.md" "progress.md"
+fi
+
+if [ ! -e "$DEST/model-config.json" ]; then
+  if [ "$MODULAR" = 1 ]; then config --init --set modular.enabled=true > /dev/null
+  else config --init > /dev/null; fi
+  echo "created  model-config.json"
+else
+  echo "kept     model-config.json"
+fi
+
+if [ "$RIG" = 1 ]; then
+  mkdir -p "$DEST/rig"
+  for pair in "rig_utils.py:src/rig_utils.py" "rig.py:src/rig.py" "poses.example.json:rig/poses.json"; do
+    place "$SKILL/templates/rig/${pair%%:*}" "${pair#*:}"
+  done
+  if ! grep -q "rig.build" "$DEST/src/main.py"; then
+    echo "next: in src/main.py add 'import rig' and call 'rig.build(subject)' after materials.apply()"
+  fi
+fi
+echo "next: ask the user about each undecided value in model-config.json (python3 $SKILL/scripts/model_config.py)"
 echo "project ready: $DEST"

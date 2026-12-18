@@ -7,6 +7,8 @@ How the bundled scripts behave. Read once per project; return for options.
 - [Running scripts](#running-scripts)
 - [Scene conventions](#scene-conventions)
 - [Project layout and history](#project-layout-and-history)
+- [model-config.json and model_config.py](#model-configjson-and-model_configpy)
+- [Modular projects and --variant](#modular-projects-and---variant)
 - [render.py](#renderpy)
 - [crop.py](#croppy)
 - [landmarks.py](#landmarkspy)
@@ -17,6 +19,8 @@ How the bundled scripts behave. Read once per project; return for options.
 - [inspect_mesh.py](#inspect_meshpy)
 - [checkpoint.py](#checkpointpy)
 - [export.py](#exportpy)
+- [Rig tools: pose_sheet.py, rig_check.py, godot_check.py](#rig-tools-pose_sheetpy-rig_checkpy-godot_checkpy)
+- [Pose files](#pose-files)
 - [env_check.py, new_project.sh, selftest.py](#env_checkpy-new_projectsh-selftestpy)
 - [Writing build scripts](#writing-build-scripts)
 - [Troubleshooting](#troubleshooting)
@@ -89,6 +93,76 @@ renders of the same build join it. Nothing needs to be numbered by hand.
 `--no-history` writes only to `latest/`. `--out <path>` writes one file exactly
 there and touches neither.
 
+## model-config.json and model_config.py
+
+`model-config.json` at the project root records the decisions that shape the
+project. `new_project.sh` creates it with every value `null`. A `null` is a
+decision the user has not made: ask them, then record the answer.
+
+```bash
+python3 $BM/model_config.py                      # the config, what is undecided, what to read
+python3 $BM/model_config.py --set style.id=low-poly-faceted --set rig.rigged=true
+python3 $BM/model_config.py --styles             # the style ids, subjects and skeleton rules
+python3 $BM/model_config.py --init               # add the file to a project that has none
+```
+
+| Key | Holds |
+|---|---|
+| `name` | The project's name. |
+| `subject` | `character creature prop vehicle furniture architecture environment other` |
+| `style.id` | `low-poly-faceted` (flat shaded, the planes are the look), `low-poly-smooth`, `stylized`, `realistic`, `voxel`, `other` |
+| `style.notes` | The specifics in words: palette, shading, how detail is carried. |
+| `modular.enabled` | `true` when the project builds several variants from shared source. |
+| `modular.skeleton` | `same-bones`, `identical` or `free`: how far variants' skeletons may differ. |
+| `modular.notes` | Free text, such as the slots. |
+| `target.engine`, `target.format` | Where the model goes and as what, e.g. `godot` and `glb`. |
+| `target.triangle_budget` | A whole number, or `"none"`. |
+| `rig.rigged` | `true`, `false`. The keys below matter only when it is `true`. |
+| `rig.profile` | Skeleton profile to match: `godot-humanoid`, or `none`. |
+| `rig.face`, `rig.fingers`, `rig.rest_pose`, `rig.animation` | The rig decisions, in words. |
+
+Values given to `--set` are JSON (`true`, `6000`, `"none"`); bare text is a
+string. An unknown style id, subject or skeleton rule is refused. The result
+lists `undecided` keys, `read` (the reference documents of this skill that
+match the config) and `problems`.
+
+Tools that use it: every tool reads `modular.enabled` to know whether it needs
+`--variant`; `rig_check.py` takes its default `--profile` from `rig.profile`
+and the comparison between variants from `modular.skeleton`; `inspect_mesh.py`
+warns when the triangle count is over `target.triangle_budget`; `env_check.py`
+summarises the config; `checkpoint.py` saves the file.
+
+## Modular projects and --variant
+
+In a modular project ([modular-characters.md](modular-characters.md)) the
+shared source is in `src/` and each variant has its own folder:
+
+```
+project/
+├── model-config.json
+├── src/  rig/  checkpoints/          shared
+└── variants/<name>/
+    ├── variant.py                    what this variant changes
+    └── reference/  output/  renders/  progress.md
+```
+
+```bash
+$BM/blender.sh src/main.py --variant hero
+$BM/blender.sh $BM/render.py --variant hero --mode comparison
+```
+
+- Every tool takes `--variant <name>` (or `$BMK_VARIANT`) and works on that
+  variant's `reference/`, `output/` and `renders/`. Without it, a tool in a
+  modular project stops and lists the variants.
+- A relative path typed as an option that starts with `reference/`, `output/`
+  or `renders/` means the variant's folder of that name:
+  `--glob "renders/latest/pose_*.png"`. Other relative paths are taken from the
+  project root.
+- `checkpoint.py` and `model_config.py` work on the whole project and need no
+  variant.
+- `rig_check.py --variant <name>` records the variant's skeleton in its
+  `output/skeleton.json` and compares it with the other variants' records.
+
 ## render.py
 
 Opens the `.blend`, changes what the mode needs in memory, renders, and never
@@ -130,6 +204,7 @@ Options:
 | `--camera NAME` | Use another camera instead of `CAM_reference`. |
 | `--reference PATH`, `--panels`, `--crop x0,y0,x1,y1`, `--panel-size N` | For `comparison` and `overlay`. Panels: `reference render overlay checker diff edges`. The crop is normalised and applied to both images. |
 | `--cage`, `--wire-thickness F` | For `wireframe`. |
+| `--pose NAME`, `--poses-file PATH` | Rigged models: render in a test pose from `rig/poses.json`. Works with every mode; the pose name is added to the file name. |
 | `--name`, `--out`, `--no-history` | Output control. |
 
 Output names: `<mode>.png`, with `_<style>`, `_<view>` and `_<focus>` appended
@@ -332,6 +407,9 @@ It changes nothing. Fix causes in the source; do not weld, remesh or decimate
 merely to clear a count. `--objects a,b` limits the scope;
 `--no-intersections` skips the slower tests.
 
+When `model-config.json` sets `target.triangle_budget`, the result carries
+`triangle_budget` (budget, used, over) and going over it is a `warn`.
+
 ## checkpoint.py
 
 Standard-library Python; run it with `python3` (it also runs through
@@ -345,8 +423,12 @@ python3 $BM/checkpoint.py restore 4       # saves the current state first
 python3 $BM/checkpoint.py prune --keep 8  # old checkpoints and render history; never the best
 ```
 
-A checkpoint is `checkpoints/NNN-label/` holding `src/`, `output/*.blend`,
-`renders/latest/` and `progress.md`. After a restore, rebuild and render again:
+A checkpoint is `checkpoints/NNN-label/` holding `src/`, `rig/` when there is
+one, `model-config.json`, `output/*.blend`, `renders/latest/` and
+`progress.md`. In a modular project one checkpoint covers the shared source
+and, for every variant, its own source, `.blend`, latest renders and
+`progress.md`. A checkpoint saved before a project became modular is refused by
+`restore`: copy from its folder by hand. After a restore, rebuild and render again:
 `renders/latest/` still shows the state from before.
 
 ## export.py
@@ -360,6 +442,88 @@ fbx, obj, stl), re-imports each file into an empty scene, and compares triangle
 count, bounding-box size and material count with the source. A `mismatch` entry
 names what changed. Sizes are compared sorted, so an axis swap is not reported.
 
+A rigged model is exported in its rest pose with its armature and skin (glb and
+fbx; obj and stl cannot carry a skeleton and say so). The check then also
+compares bone names and the number of skinned meshes, and names any material
+that came back white because the exporter could not read its colour
+([materials.md](materials.md#building-materials)). Blender reading its own file
+says little about a game engine: follow it with `godot_check.py`.
+
+## Rig tools: pose_sheet.py, rig_check.py, godot_check.py
+
+For models with an armature; the method is in [rigging.md](rigging.md).
+
+```bash
+$BM/blender.sh $BM/pose_sheet.py                         # every pose in rig/poses.json
+$BM/blender.sh $BM/pose_sheet.py --poses blink,smile --style preview --res 640
+$BM/blender.sh $BM/rig_check.py --profile godot-humanoid
+python3 $BM/godot_check.py --pose wave,blink --views front,three_quarter
+```
+
+**`pose_sheet.py`** renders each pose from its views as one labelled sheet,
+`renders/latest/pose_<name>[_<style>].png`, plus `poses_overview[_<style>].png`
+with the first view of every pose. Per pose it reports how many vertices moved
+and the most stretched and most squashed edge against the rest pose, with the
+object and position. Those numbers point at where to look; a clean bend can
+exceed them. A pose that moves no vertex is reported as a warning. Options:
+`--poses a,b`, `--views`, `--focus`, `--hide` (each overriding the pose file),
+`--style clay|preview|wireframe|normals|ids`, `--res` (per tile, default 384),
+`--poses-file`, `--blend`, `--no-history`.
+
+**`rig_check.py`** checks what cannot be seen in a render: one armature with
+no transform of its own, every mesh bound to it and untransformed, no vertex
+without weights, weights summing to 1, at most `--max-influences` (default 4)
+bones per vertex, no vertex group without a bone, every `Left*` bone with a
+`Right*` twin, and no object sharing a name with a bone. It lists
+`bones_without_weights`, which should hold only bones meant to carry nothing.
+`--profile godot-humanoid` (the default when `model-config.json` has
+`rig.profile`) compares bone names and parents with Godot's humanoid profile: `missing_required` is a problem, `missing_optional` and
+`extra_bones` are information. In a modular project it also compares the
+skeleton with the other variants' under the project's `modular.skeleton` rule
+(`same_skeleton_as`, `not_compared`). The result ends in `verdict`: `clean` or
+a count of problems.
+
+**`godot_check.py`** needs Godot 4 (`$GODOT`, or `godot` / `godot4` on `PATH`)
+and plain `python3`. It copies the exported file into a throwaway Godot
+project at `output/godot_check/`, runs Godot's importer, and reports the
+skeleton Godot built, the meshes that came in skinned, humanoid bones that are
+missing, and painted surfaces the engine draws in the flat material colour.
+`--pose a,b` renders those poses inside Godot to
+`renders/latest/godot_<pose>_<view>.png` (a Godot window opens for a moment);
+`rest` needs no pose file. `--post-import <script.gd>` imports with a Godot
+post-import script, to confirm that `templates/godot/post_import.gd` restores
+the painted surfaces. A pose's `focus` frames meshes only in Godot; landmark
+names fall back to the whole model with a warning, and `--focus <mesh>`
+overrides. Other options: `--file`, `--views`, `--res`, `--poses-file`.
+
+## Pose files
+
+`rig/poses.json` names the test poses of a rigged model:
+
+```json
+{"views": ["front", "three_quarter", "right", "back"],
+ "poses": {
+   "arms_out": {"bones": {"*UpperArm": [["y", -60]]}},
+   "blink":    {"bones": {"*UpperLid": [["bx", -85]]},
+                "focus": "Eyes", "views": ["front", "right"], "hide": ["Glasses"]}
+ }}
+```
+
+Each bone takes a list of steps, applied in order:
+
+| Step | Meaning |
+|---|---|
+| `["x", deg]`, `["y", deg]`, `["z", deg]` | Turn about that axis of the armature, as the bone lies in the rest pose. `x` nods forward and back, `z` turns left and right, `y` tilts sideways, for a subject facing -Y. |
+| `["bx", deg]`, `["by", deg]`, `["bz", deg]` | Turn about the bone's own axis. `by` runs along the bone: a twist. |
+| `["move", [dx, dy, dz]]` | Shift, in armature axes. |
+
+A name starting with `*` stands for the `Left` and `Right` bone together: the
+left one moves as written and the right one mirrored (`x` and `bx` angles kept,
+the others negated, the move's x negated). Per pose, `focus` frames objects,
+collections or landmarks, `views` replaces the default views and `hide` leaves
+objects out of the picture. `templates/rig/poses.example.json` is a starting
+file.
+
 ## env_check.py, new_project.sh, selftest.py
 
 - `env_check.py`: Blender and Python versions, bundled modules, engines, Cycles
@@ -367,6 +531,11 @@ names what changed. Sizes are compared sorted, so an axis swap is not reported.
   folder already holds (references, `.blend` files, landmarks, progress).
 - `new_project.sh <dir>`: creates the layout and a template that builds as is.
   Existing files are kept, so it is safe in a folder that already has content.
+  `new_project.sh <dir> --rig` also adds the rig starter (`src/rig_utils.py`,
+  `src/rig.py`, `rig/poses.json`) to a new or existing project.
+  `new_project.sh <dir> --modular --variant A --variant B` creates a modular
+  project; `new_project.sh <dir> --variant C` adds a variant to one. Every new
+  project gets a `model-config.json` with all decisions open.
 - `python3 selftest.py [--keep]`: runs every tool against a throwaway project
   and checks the numbers behave. Use it after editing the toolkit or upgrading
   Blender.

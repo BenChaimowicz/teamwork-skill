@@ -80,7 +80,7 @@ def main(args):
             v += step
 
     name = args.name or ("grid" if args.grid and not args.box else "crop")
-    target = cli.resolve(args.out) if args.out else proj.path("reference", "crops", name + ".png")
+    target = proj.typed(args.out) if args.out else proj.path("reference", "crops", name + ".png")
     img.save(target, out)
     result = {"image": cli.host(target), "source": cli.host(src), "source_size": [W, H],
               "box_pixels": [round(v, 1) for v in px], "enlargement": round(ow / (px[2] - px[0]), 2)}

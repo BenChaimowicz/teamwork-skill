@@ -17,6 +17,7 @@ Modes
 
 Camera: reference/comparison/overlay always use the reference camera. Other
 modes use it too unless --view or --focus asks for an inspection camera.
+A rigged model renders in its rest pose unless --pose names a test pose.
 Views: front right back left top bottom three_quarter three_quarter_left
 three_quarter_back three_quarter_back_left high low, or orbit:AZIMUTH:ELEVATION.
 """
@@ -54,6 +55,8 @@ def build_parser():
     p.add_argument("--crop", help="comparison/overlay: normalised x0,y0,x1,y1 applied to both images")
     p.add_argument("--panel-size", type=int,
                    help="comparison/overlay: long side of each panel (default 512, or up to 768 with --crop)")
+    p.add_argument("--pose", help="rigged models: render in this pose from rig/poses.json")
+    p.add_argument("--poses-file", help="pose file to use instead of rig/poses.json")
     p.add_argument("--cage", action="store_true", help="wireframe: hide subdivision modifiers")
     p.add_argument("--wire-thickness", type=float, default=1.0)
     p.add_argument("--name", help="output file name without extension")
@@ -96,6 +99,9 @@ def main(args):
                 scene.render.resolution_y * scene.render.resolution_percentage // 100)
 
     subject = sc.subject_objects(scene)
+    if args.pose:
+        from bmk import rig
+        rig.apply_named(scene, proj, subject, args.pose, args.poses_file)
     lo, hi = sc.bounds(subject)
     center, radius = sc.sphere(lo, hi)
     refcam = sc.reference_camera(scene, args.camera, required=mode in REF_MODES)
@@ -108,10 +114,13 @@ def main(args):
     if style != mode:
         result["style"] = style
     suffix = "" if style in (mode, "preview") or (mode == "multiview" and style == "clay") else "_" + style
+    if args.pose:
+        suffix += "_" + args.pose
+        result["pose"] = args.pose
 
     def finish(array, name, extra_history=True):
         if args.out:
-            target = cli.resolve(args.out)
+            target = proj.typed(args.out)
             img.save(target, array)
             return {"image": cli.host(target)}
         target = os.path.join(proj.latest, name + ".png")

@@ -3,14 +3,18 @@ name: blender-modeling
 description: >
   Create, refine and reproduce high-quality 3D models in Blender through
   headless Blender Python, with a bundled toolkit for rendering, reference
-  comparison, landmark and silhouette measurement, mesh inspection and
-  checkpoints, driven by a look-at-every-render feedback loop. Use whenever the
+  comparison, landmark and silhouette measurement, mesh inspection, rigging
+  with test poses and checkpoints, driven by a look-at-every-render feedback
+  loop. Use whenever the
   user wants something modeled, blocked out, rebuilt or improved in Blender:
   characters, creatures, props, vehicles, furniture, architecture, environments,
   low-poly or stylized assets, and especially when matching a reference image or
   concept art. Use it even when they only say "make me a 3D model of X", "turn
   this picture into a model" or "this model looks off, fix it", and when
-  resuming a modeling project that has a progress.md.
+  resuming a modeling project that has a progress.md or model-config.json. Use
+  it also to rig such a model for a game engine (skeleton, skin weights, face
+  rig, test poses, Godot export) and to build several characters as variants
+  of one modular project.
 ---
 
 # Blender Modeling
@@ -44,7 +48,8 @@ results are relative to it.
 | Command | Use it to |
 |---|---|
 | `blender.sh env_check.py` | Learn what this machine can do. Run first, once. |
-| `new_project.sh <dir>` | Create the project layout and a buildable template. Never overwrites. |
+| `new_project.sh <dir>` | Create the project layout and a buildable template. Never overwrites. `--modular --variant <name>` for several variants of one source. |
+| `python3 model_config.py` | Show and record the project's decisions in `model-config.json`: style, modular, engine, rig. |
 | `blender.sh src/main.py` | Rebuild `output/model.blend` from source. |
 | `blender.sh render.py --mode <mode>` | Render: `clay` `preview` `reference` `silhouette` `multiview` `detail` `comparison` `overlay` `wireframe` `normals` `depth` `ids` `final` |
 | `blender.sh crop.py --grid` / `--box ...` | Enlarged reference crops, with a pixel grid for measuring landmarks. |
@@ -56,11 +61,16 @@ results are relative to it.
 | `blender.sh inspect_mesh.py` | Normals, non-manifold edges, duplicates, intersections, floating parts. |
 | `python3 checkpoint.py save\|list\|best\|restore\|prune` | Preserve and recover states. |
 | `blender.sh export.py --format glb` | Export and verify by re-importing. |
+| `blender.sh pose_sheet.py` | Rigged models: render every test pose and report what each does to the mesh. |
+| `blender.sh rig_check.py` | Rigged models: weights, sides, names, and the target skeleton profile. |
+| `python3 godot_check.py` | Open the export in Godot itself: skeleton, skins, paint, posed renders. |
 
 Scripts are given by full path, e.g. `$BM/blender.sh $BM/render.py --mode clay`.
 Every script takes `--help`. Options, outputs and the scene conventions are in
 [references/toolkit.md](references/toolkit.md); read it before the first render
 of a project.
+
+In a modular project the build and every tool take `--variant <name>`.
 
 The tools rely on four conventions, which the project template already follows:
 the asset lives in a collection named `Subject`; the calibrated camera is
@@ -75,16 +85,28 @@ runs against the `.blend` once it is saved.
 
 1. `env_check.py`. If images cannot be viewed in this session, say so now. Do
    not describe renders you have not seen.
-2. If there is a `progress.md`, this is a resume: read it, then open the
-   reference and the latest renders yourself before trusting its summary.
-3. Otherwise `new_project.sh <dir>` and put the reference at
-   `reference/original.<ext>`. Existing project conventions and user files win
-   over the template.
-4. Analyse the reference before modeling anything:
+2. If there is a `model-config.json` or a `progress.md`, this is a resume:
+   run `model_config.py`, read the progress file (the variant's, in a modular
+   project), then open the reference and the latest renders yourself before
+   trusting any summary.
+3. Otherwise ask the user whether this is one model or the first of several in
+   the same style on a shared base, then create the project: `new_project.sh
+   <dir>`, or `new_project.sh <dir> --modular --variant <name>`
+   ([references/modular-characters.md](references/modular-characters.md)). Put
+   the reference at `reference/original.<ext>`, inside the variant's folder in
+   a modular project. Existing project conventions and user files win over the
+   template.
+4. Fill in `model-config.json`. `python3 $BM/model_config.py` lists the
+   `undecided` keys: style, target engine, triangle budget, whether the model
+   will be rigged and how. Ask the user about each and record the answer with
+   `--set`. These decisions are the user's, and they change how joints, limbs
+   and eyes are built from the first phase on, so a `null` stays `null` until
+   they answer. Then read the documents the tool lists under `read`.
+5. Analyse the reference before modeling anything:
    [references/reference-analysis.md](references/reference-analysis.md) covers
    the analysis, crops, landmarks and camera calibration. Look at the image; the
    user's description is not a substitute.
-5. Calibrate `CAM_reference` against a rough blockout, then lock it. Later
+6. Calibrate `CAM_reference` against a rough blockout, then lock it. Later
    mismatches are fixed in the geometry, not by nudging the camera.
 
 Modeling from a description alone, with no reference image, skips the landmark
@@ -133,6 +155,13 @@ exposes a structural problem.
 | 6 Lighting | Key, fill, rim, shadow softness, contact shadows, background. | Lighting matches the reference and hides nothing. |
 | 7 Final refinement | The highest-impact remaining discrepancies, from every view. | The completion checklist passes. |
 
+Rigging is a further phase for models that need it, after the model itself
+passes: a skeleton and skin weights written from source, checked by looking at
+test poses the way the phases above are checked against the reference. Exit
+when every test pose reads correctly, `rig_check.py` is clean, the rest pose
+still matches the reference, and the target engine opens the export and shows
+the same poses. Follow [references/rigging.md](references/rigging.md).
+
 Suggested targets, as guidelines for judgement and not acceptance criteria:
 
 | Metric | Blockout | Refinement |
@@ -155,6 +184,8 @@ Read the reference that matches the work, when you reach it:
 | Phase 5 | [references/materials.md](references/materials.md) |
 | Phase 6 and final presentation | [references/lighting.md](references/lighting.md) |
 | Critiquing a render, declaring completion, delivering, exporting | [references/review-and-delivery.md](references/review-and-delivery.md) |
+| Rigging: skeleton, skin weights, face rig, test poses, engine export | [references/rigging.md](references/rigging.md) |
+| Several variants from one shared source; adding or converting a variant | [references/modular-characters.md](references/modular-characters.md) |
 
 ## Critique
 

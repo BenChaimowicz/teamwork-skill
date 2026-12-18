@@ -9,6 +9,7 @@ import time
 import traceback
 
 IS_WIN = os.name == "nt"
+VARIANT = os.environ.get("BMK_VARIANT") or None     # modular projects: the variant a tool works on
 WSL_ROOT = os.environ.get("BMK_WSL_ROOT", "").rstrip("\\/")
 
 
@@ -141,6 +142,7 @@ def parser(tool, description):
     p = _Parser(prog=tool, description=description, add_help=False,
                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-h", "--help", action="store_true", help="show this help")
+    p.add_argument("--variant", help="modular projects: the variant to work on (variants/<name>/)")
     return p
 
 
@@ -164,6 +166,9 @@ def run(tool, build_parser, main):
         if args.help:
             emit(p.format_help())
             return
+        global VARIANT
+        if getattr(args, "variant", None):
+            VARIANT = args.variant
         result = main(args) or {}
         out = {"ok": True, "tool": tool}
         out.update(result)

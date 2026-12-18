@@ -55,7 +55,7 @@ def main(args):
             label = labels[i] if i < len(labels) else os.path.splitext(os.path.basename(f))[0]
             items.append((label, p))
     if args.pattern:
-        found = sorted(glob.glob(cli.resolve(args.pattern)))
+        found = sorted(glob.glob(proj.typed(args.pattern)))
         if not found:
             raise cli.ToolError("nothing matches %s" % args.pattern)
         items += [(os.path.splitext(os.path.basename(p))[0], p) for p in found]
@@ -72,7 +72,7 @@ def main(args):
 
     result = {"tiles": [{"label": label, "file": cli.host(p)} for label, p in items], "cols": cols}
     if args.out:
-        target = cli.resolve(args.out)
+        target = proj.typed(args.out)
         img.save(target, sheet)
         result["image"] = cli.host(target)
     else:

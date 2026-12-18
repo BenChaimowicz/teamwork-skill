@@ -67,6 +67,42 @@ def frame(side, turn_deg, tilt_deg):
     return R, N, D
 
 
+def _finger_paths(sp, at, R, N, D, L):
+    """Joint positions of the four fingers, index first: root, two joints, end."""
+    kd, kw, kt, koff = sp["palm"][-2]
+    f = sp["finger"]
+    pitch = 2 * kw / 4
+    paths = []
+    for i, rel in enumerate(sp["finger_length"]):
+        p = at(-kw + pitch * (i + 0.5), koff + 0.01, kd - 0.06 + sp["finger_drop"][i])
+        path = [p]
+        for angle, length in zip(f["angles"], f["lengths"]):
+            a = math.radians(angle + sp["finger_curl"][i])
+            p = p + (D * math.cos(a) - N * math.sin(a)) * (length * rel * L)
+            path.append(p)
+        paths.append(path)
+    return paths
+
+
+def joints(wrist, side, palm_len, spec=None):
+    """Where a rig's bones go, for the hand build() makes from the same arguments.
+
+    Returns world positions: "wrist", "knuckles" (middle of the knuckle row),
+    "fingers" (four paths, index first: root, two joints, end), "thumb" (root,
+    two joints, end) and the hand's axes "R", "N", "D". The lofts of the built
+    object are, by their "loft" attribute: 0 palm, 1-4 fingers (index first),
+    5 ball of the thumb, 6 thumb.
+    """
+    sp = dict(SPEC, **(spec or {}))
+    L = palm_len
+    R, N, D = frame(side, sp["turn_deg"], sp["tilt_deg"])
+    wrist = Vector(wrist)
+    at = lambda r, n, d: wrist + (R * r + N * n + D * d) * L
+    kd, kw, kt, koff = sp["palm"][-2]
+    return {"wrist": wrist, "knuckles": at(0.0, koff, kd), "fingers": _finger_paths(sp, at, R, N, D, L),
+            "thumb": [at(*q) for q in sp["thumb"]], "R": R, "N": N, "D": D}
+
+
 def build(name, collection, wrist, side, palm_len, spec=None):
     """Build one hand. wrist is the world position of the wrist's centre.
 
@@ -90,13 +126,7 @@ def build(name, collection, wrist, side, palm_len, spec=None):
     f = sp["finger"]
     pitch = 2 * kw / 4
     low = None
-    for i, rel in enumerate(sp["finger_length"]):
-        p = at(-kw + pitch * (i + 0.5), koff + 0.01, kd - 0.06 + sp["finger_drop"][i])
-        path = [p]
-        for angle, length in zip(f["angles"], f["lengths"]):
-            a = math.radians(angle + sp["finger_curl"][i])
-            p = p + (D * math.cos(a) - N * math.sin(a)) * (length * rel * L)
-            path.append(p)
+    for path in _finger_paths(sp, at, R, N, D, L):
         sizes = [(pitch * f["overlap"] * k * L, f["thickness"] * k * L) for k in f["taper"]]
         sizes[0] = (sizes[0][0] * f["root"], sizes[0][1] * f["root"])
         rings = su.tube_rings(path, sizes, R, section=su.OCT, tip=(f["tip"][0], f["tip"][1] * L), up=N)

@@ -230,14 +230,20 @@ def loft_group(name, ring_sets, collection, smooth=False):
 
     Use it for a part made of pieces that overlap on purpose: a palm, four
     fingers and a thumb are one object, not seven.
+
+    Each vertex records where it came from in two integer attributes: "loft"
+    (index into ring_sets) and "ring" (index of its ring in that loft). A rig
+    uses them to weight each piece to its own bones.
     """
-    verts, faces = [], []
-    for rings in ring_sets:
+    verts, faces, loft_of, ring_of = [], [], [], []
+    for li, rings in enumerate(ring_sets):
         n = len(rings[0])
         if any(len(r) != n for r in rings):
             raise ValueError("every ring of a loft needs the same number of points")
         base = len(verts)
         verts.extend(tuple(p) for r in rings for p in r)
+        loft_of.extend([li] * (n * len(rings)))
+        ring_of.extend(ri for ri in range(len(rings)) for _ in range(n))
         shell = []
         for i in range(len(rings) - 1):
             a, b = base + i * n, base + (i + 1) * n
@@ -257,4 +263,8 @@ def loft_group(name, ring_sets, collection, smooth=False):
         if volume < 0:
             shell = [tuple(reversed(f)) for f in shell]
         faces.extend(shell)
-    return new_mesh_object(name, verts, faces, collection, smooth=smooth)
+    obj = new_mesh_object(name, verts, faces, collection, smooth=smooth)
+    if len(obj.data.vertices) == len(verts):
+        for attribute, values in (("loft", loft_of), ("ring", ring_of)):
+            obj.data.attributes.new(attribute, "INT", "POINT").data.foreach_set("value", values)
+    return obj

@@ -65,6 +65,16 @@ A multiplier of 0.5 shows only about a quarter darker on screen. To take a
 region down to a fraction `f` of its screen value, multiply by about
 `f ** 2.2`: 0.22 for half.
 
+Wire that multiply so an exporter can read it: a Color Attribute node into
+input A of a Mix node (Color, Multiply, Factor 1) with the base colour as the
+constant on input B, into Base Color. The glTF exporter writes this as base
+colour times vertex colour. A base colour computed any other way (an Attribute
+node through Vector Math was tried) exports as a white material; `export.py`
+names materials that came back white. The template's
+`materials.principled(..., paint="Col")` builds this wiring. For Godot see the
+import note in [rigging.md](rigging.md#godot), which applies to unrigged
+painted models too.
+
 ## Restraint
 
 - Avoid excessive procedural noise.

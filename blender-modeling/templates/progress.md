@@ -7,7 +7,7 @@ them, not a substitute.
 
 ## Objective
 
-<!-- The target asset, its intended use, and the style it must hit. -->
+<!-- The target asset. Style, engine, rig and modular decisions are in model-config.json: point to it, do not repeat them. -->
 
 ## Reference
 
