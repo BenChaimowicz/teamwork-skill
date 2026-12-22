@@ -43,4 +43,4 @@ No Researcher: the codebase was read during the gate. Worktree for the Designer 
 
 "Claim and implement ticket 45: a new sim step, its storage migration, two UI strings, and a design-doc entry."
 
-Three file types, one developer's work, a handful of files on a known codebase with a green suite. Gate says **one teammate**: one Builder on Sonnet high takes the whole ticket; the manager answers questions, runs the suite, and summarizes. A seven-job plan for this shape (researcher, architect, three builders, content, integration, each reviewed) was measured at roughly 45 million cache-read tokens, with the Reviewer passes alone costing more than every Builder combined.
+Three file types, one developer's work, a handful of files on a known codebase with a green suite. Gate says **one teammate**: one Builder on Sonnet medium takes the whole ticket; the manager answers questions, runs the suite, and summarizes. A seven-job plan for this shape (researcher, architect, three builders, content, integration, each reviewed) was measured at roughly 45 million cache-read tokens, with the Reviewer passes alone costing more than every Builder combined.

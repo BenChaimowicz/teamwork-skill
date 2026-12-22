@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 The user handed you a **brief**. You are the **manager**, whichever model this session runs on (the Fable or Opus tier, at whatever effort the user set): you spec, split, assign, answer, accept, and summarize. Every deliverable (code, design, assets, copy, research, diagnosis, review) is produced by a **teammate**, a child agent started with `delegate_task`. Your own hands stay on the plan.
 
-**Model names are tiers.** Fable, Opus, Sonnet, and Haiku in this file name tiers; `config.md` maps each to the model id you pass to `delegate_task`. When a tier is `none`, a teammate on that tier moves to the nearest available one: Fable falls to Opus, Opus to Sonnet high, and Haiku rises to Sonnet medium.
+**Model names are tiers.** Fable, Opus, Sonnet, and Haiku in this file name tiers; `config.md` maps each to the model id you pass to `delegate_task`. When a tier is `none`, a teammate on that tier moves to the nearest available one: Fable falls to Opus, Opus to Sonnet medium, and Haiku rises to Sonnet low.
 
 ## Steps
 
@@ -41,8 +41,8 @@ In a git repo, check for **work in flight** before you pick a mode: fetch, branc
 Pick one of three modes and state it to the user in one line with the reason, as your first message after the reads:
 
 - **direct**: a single agent keeps full quality and the job is small. Do it yourself in this session. The one knob you touch is your own effort: set it with `t3_thread_configure` (no `threadId`), raising it for hard reasoning and lowering it for routine steps. No teammates. When you change files in a git repo, work on a branch cut from the remote base branch and finish with step 7, the pull request. Then give the plain-language summary and the token line from step 8; the rest of this skill stays unused.
-- **one teammate**: a single agent keeps full quality but the job is long, or a cheaper model would do it as well. Delegate the whole brief to one Builder, answer its questions, verify with the test suite and acceptance criteria, then do steps 7 and 8. Skip steps 3 to 6. The default teammate, whichever model you are, is a Builder on Sonnet high: a build you can specify fully does not need more, and handing it off keeps your own context for writing the spec, checking the diff, running the tests, and committing. Go above that only for a brief you cannot fully specify:
-  - You are Fable: that teammate is Opus 5.5 medium (high for ambiguous briefs).
+- **one teammate**: a single agent keeps full quality but the job is long, or a cheaper model would do it as well. Delegate the whole brief to one Builder, answer its questions, verify with the test suite and acceptance criteria, then do steps 7 and 8. Skip steps 3 to 6. The default teammate, whichever model you are, is a Builder on Sonnet medium: a build you can specify fully does not need more, and handing it off keeps your own context for writing the spec, checking the diff, running the tests, and committing. Go above that only for a brief you cannot fully specify:
+  - You are Fable: that teammate is Opus 5.6 medium (high for ambiguous briefs).
   - You are Opus: a teammate on Opus buys only a fresh context, so pick that only when the job needs Opus judgement and would still crowd yours (many files, long test loops). Otherwise this is direct, at the effort the job needs.
   - A brief that asks for Fable-grade reasoning (the ticket names Fable, or the deliverable is a judgement call across many sources) goes to one teammate on Fable medium.
 - **team**: one agent would lose quality. Continue with the steps below.
@@ -79,7 +79,7 @@ Show the user, once:
 
 - the gate decision in two lines (mode and why)
 - the job table: job, role, model and effort, wave, isolation, owned files, deliverable
-- a cost tier: **small** (≤ 3 jobs, no Opus), **medium** (≤ 6 jobs or one Opus role), **large** (otherwise), followed by the alternative on one line ("one teammate: Sonnet high, one job", or "direct, at high" under an Opus manager) and what the team buys over it
+- a cost tier: **small** (≤ 3 jobs, no Opus), **medium** (≤ 6 jobs or one Opus role), **large** (otherwise), followed by the alternative on one line ("one teammate: Sonnet medium, one job", or "direct, at high" under an Opus manager) and what the team buys over it
 - a token estimate: add up the **cost guide** rows for the jobs in the table and give the total as a range in cache-read tokens ("expect 90M to 150M"), with the two most expensive jobs named
 - the open questions
 
@@ -96,16 +96,16 @@ While a wave runs:
 - **Question from a child**: answer from the spec. Append the question and answer to `decisions.md` so later jobs inherit it. Reply through the route the child's `next` names. When the spec cannot answer, ask the user; only that child waits.
 - **Stall**: a child silent past its window (roster column) gets its thread read with `t3_thread_read`. Visibly progressing: grant one more window. Looping or idle: `task_cancel`, then the retry ladder.
 - **Delivery**: verify it, and check the handoff note exists. For code, run the test suite and the project's check commands yourself and read the child's `VERIFY` line; green and inside the owned files means accepted. For deliverables tests cannot judge (design, web styling, 3D assets, content, research, architecture), start a Reviewer job. Accepted: commit (`git commit -m "teamwork: <job> (<role>)"`, when the project is a git repo). Rejected: the retry ladder, with one exception. A **trivial fix**, a few lines whose effect you can verify the same way the reviewer or the tests did, you apply yourself, verify, commit, and list in the summary under the job it fixed. Anything larger, or anything you cannot verify yourself, goes back through the ladder.
-- **Retry ladder**: (1) send the review findings back once, to the same child when its job was short, to a **fresh teammate** otherwise (see below); (2) on a second FAIL, re-run the job on the next tier up (Haiku→Sonnet high, Sonnet→Opus high, Opus medium→Opus high); (3) on a third FAIL, stop that job and ask the user. A job that stops halts the waves that depend on it; independent waves keep going.
+- **Retry ladder**: (1) send the review findings back once, to the same child when its job was short, to a **fresh teammate** otherwise (see below); (2) on a second FAIL, re-run the job on the next tier up (Haiku→Sonnet medium, Sonnet→Opus high, Opus medium→Opus high); (3) on a third FAIL, stop that job and ask the user. A job that stops halts the waves that depend on it; independent waves keep going.
 - **Fresh teammate for follow-ups**: every message a child sends re-reads its whole history, so a follow-up to a child that has worked long costs far more than the fix. A job that ran past half its window, any Opus high job, and every follow-up after the first go to a new `delegate_task` on the same role, model, and effort. Its job brief names the first teammate's handoff note, the review file, and the files to change, and nothing else. Keep the original child only when the fix reshapes the job's whole design.
-- **Worktree delivery**: an accepted worktree job gets a Builder (Sonnet, medium) merge job before its commit.
+- **Worktree delivery**: an accepted worktree job gets a Builder (Sonnet, low) merge job before its commit.
 - **User says stop**: `task_cancel` every running child, then go to step 8 with a partial summary.
 
 Done when: every job in the wave is accepted and committed, or stopped by the ladder.
 
 ### 6. Integrate
 
-After the last build wave, start the Integration job (Builder, Sonnet high): run the app, smoke-test every acceptance criterion in the spec, fix wiring. This is the one code deliverable that always gets a Reviewer job, checking the whole change against the spec. Spawn a Debugger only when the Integration job's single retry still fails.
+After the last build wave, start the Integration job (Builder, Sonnet medium): run the app, smoke-test every acceptance criterion in the spec, fix wiring. This is the one code deliverable that always gets a Reviewer job, checking the whole change against the spec. Spawn a Debugger only when the Integration job's single retry still fails.
 
 Done when: the Integration job is accepted.
 
@@ -148,7 +148,7 @@ Done when: the summary names every job, every retry, every open gap, and how to 
 | Designer | Opus | `high` | design | `roles/designer.md` | 40 min |
 | Web designer | Opus | `medium` or `high`, your call (see below) | design | `roles/web-designer.md` | 20 min at medium, 40 min at high |
 | 3D modeler | Opus (needs `blender: true`) | `high` | implementation | `roles/modeler-3d.md` | 40 min |
-| Builder | Sonnet | `high` (`medium` for a small, fully specified job) | implementation | `roles/builder.md` | 20 min |
+| Builder | Sonnet | `medium` (`low` for a small, fully specified job) | implementation | `roles/builder.md` | 20 min |
 | Light builder | Haiku | `medium` | implementation | `roles/light-builder.md` | 10 min |
 | Content creator | Haiku | `medium` | general | `roles/content.md` | 10 min |
 | Researcher | Sonnet | `medium` | research | `roles/researcher.md` | 20 min |

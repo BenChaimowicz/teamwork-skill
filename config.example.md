@@ -10,8 +10,8 @@ configured: 2026-12-01            # date step 0 last ran
 # `none` means the tier is unavailable on this account.
 models:
   fable: claude-fable-5-2         # top reasoning; only for one-teammate briefs that ask for it
-  opus: claude-opus-5-5           # judgement roles: Architect, Designer, Web designer, 3D, Debugger, Reviewer
-  sonnet: claude-sonnet-5-5       # implementation: Builder, Researcher, Integration
+  opus: claude-opus-5-6           # judgement roles: Architect, Designer, Web designer, 3D, Debugger, Reviewer
+  sonnet: claude-sonnet-5-6       # implementation: Builder, Researcher, Integration
   haiku: claude-haiku-5-5         # volume: Light builder, Content creator
 
 # Skills the role briefs call: the full name the session uses (e.g. mattpocock-skills:tdd),
