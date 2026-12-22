@@ -207,8 +207,8 @@ Cache-read tokens per job, from past runs. Use it for the checkpoint estimate an
 | Builder on a clear spec, Researcher | 2M to 8M (a whole-ticket Builder that amends many old tests: 15M to 18M) |
 | Reviewer reading code only | 4M to 8M |
 | Architect, Designer, 3D modeler | 15M to 40M |
-| Web designer | no past runs yet; estimate 6M to 15M at medium, 15M to 40M at high, and replace this row after the first run |
-| Integration, or any review that runs the app in a browser | 10M to 25M |
+| Web designer (one static HTML mockup) | 2M to 7M at medium (first run: five mockups, 1.8M to 6.9M each); high not measured yet, estimate 6M to 15M |
+| Integration, or any review that runs the app in a browser | 10M to 25M (a review of static mockups in headless Chromium: about 3M) |
 | Manager | 7M to 12M |
 
 A follow-up sent to a fresh teammate costs like a small Builder job; one sent back to a long Opus session can double that job's row.
