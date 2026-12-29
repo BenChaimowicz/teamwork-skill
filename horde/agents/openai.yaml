@@ -1,0 +1,5 @@
+interface:
+  display_name: "Horde"
+  short_description: "One T3 Code thread per task, tracked to pull requests"
+policy:
+  allow_implicit_invocation: false

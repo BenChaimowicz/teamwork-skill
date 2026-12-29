@@ -27,3 +27,5 @@ git -C ~/.claude/skills/teamwork pull
 ## Also in this repository
 
 [`blender-modeling/`](blender-modeling/README.md) is a separate skill for modeling in Blender. It does not need the teamwork skill, and the teamwork skill does not need it. To install it, run `blender-modeling/install.sh` from your clone; its README has the details.
+
+[`horde/`](horde/README.md) is a separate skill for running many tasks at once: it starts one T3 Code thread per task, tracks them all to pull requests, and tells you which thread needs you. It works in Claude Code and Codex threads, and is just as independent of the teamwork skill. To install it, run `horde/install.sh` from your clone; its README has the details.
