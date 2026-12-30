@@ -58,7 +58,3 @@ npx skills update horde -g
 ```
 
 If you installed by hand, replace the folder with the current one from this repository.
-
-## What has been tried
-
-The skill was written against the tool definitions of T3 Code 0.1.18. It has not yet been run on a real task list. Two parts lean on behavior that only a run can confirm: T3 Code waking the dispatcher when a thread's plan is ready, and each thread remembering to send its one-line report. The final wrap-up re-checks every thread and its pull requests directly, so a missed report does not lose a result.
