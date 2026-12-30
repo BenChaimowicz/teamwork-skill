@@ -14,23 +14,17 @@ Nothing is configured per machine. Models, effort levels and providers are read 
 
 ## Install
 
-If you already have the teamwork skill, this folder is inside it after a pull. Agents do not load a skill nested in another skill's folder, so link it:
+With the [`skills`](https://skills.sh) CLI, which needs Node.js and works the same on Linux, macOS and Windows:
 
 ```bash
-git -C ~/.claude/skills/teamwork pull
-~/.claude/skills/teamwork/horde/install.sh
+npx skills add https://github.com/BenChaimowicz/teamwork-skill/tree/main/horde -g
 ```
 
-Without the teamwork skill, clone the repository anywhere and run the same script:
+It asks which agents to install for: pick Claude Code, Codex, or both. Restart the agent afterwards.
 
-```bash
-git clone https://github.com/BenChaimowicz/teamwork-skill.git ~/teamwork-skill
-~/teamwork-skill/horde/install.sh
-```
+Or by hand: download this `horde` folder and put it at `~/.claude/skills/horde` for Claude Code, or at `~/.agents/skills/horde` for Codex.
 
-`install.sh` links this folder to `~/.claude/skills/horde` for Claude Code and to `~/.agents/skills/horde` for Codex, each only when that agent is installed. It leaves an existing `horde` skill alone and says so. Restart the agent afterwards.
-
-The script needs `bash` (Linux, macOS, or Windows through WSL or Git Bash). Without it, copy this folder into the same place by hand.
+Either way the skill is a standalone folder. It does not need a clone of this repository on your machine.
 
 ## Use
 
@@ -60,11 +54,7 @@ Then each task gets a thread that proposes a plan and waits for you. After you a
 ## Update
 
 ```bash
-git -C ~/.claude/skills/teamwork pull     # or the folder you cloned into
+npx skills update horde -g
 ```
 
-The link follows the checkout, so there is nothing to reinstall.
-
-## What has been tried
-
-The skill was written against the tool definitions of T3 Code 0.1.18. It has not yet been run on a real task list. Two parts lean on behavior that only a run can confirm: T3 Code waking the dispatcher when a thread's plan is ready, and each thread remembering to send its one-line report. The final wrap-up re-checks every thread and its pull requests directly, so a missed report does not lose a result.
+If you installed by hand, replace the folder with the current one from this repository.
